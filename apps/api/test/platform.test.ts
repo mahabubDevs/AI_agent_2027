@@ -188,6 +188,22 @@ test('past comments and their replies can be imported, and are then answered wit
   assert.equal(aiCalls.length, calls);
 });
 
+test('replies follow the language of the customer', async () => {
+  const add = (question: string, answer: string, keywords: string[]) => api('POST', '/faqs', { token: beta.token, body: { question, answer, keywords } });
+  await add('Gift card policy', 'Gift cards last a year.', ['gift card']);
+  await add('গিফট কার্ড নিয়ম', 'গিফট কার্ড এক বছর চলে।', ['গিফট কার্ড', 'gift card']);
+  const ask = async (text: string, from: string) => {
+    const count = replies();
+    await whatsapp('222222', text, { from });
+    return (await nextReply(count)).text;
+  };
+  assert.equal(await ask('tell me about the gift card', '8801900000001'), 'Gift cards last a year.');
+  assert.equal(await ask('গিফট কার্ড নিয়ে বলুন', '8801900000002'), 'গিফট কার্ড এক বছর চলে।');
+  assert.match(await ask('gift card koto din chole', '8801900000003'), /^answer/, 'no Banglish answer is stored, so the AI writes one');
+  assert.match(aiCalls.at(-1)!.system, /Reply in Banglish/);
+  assert.match(await ask('unknown jinish ache naki', '8801900000004'), /^Amader/);
+});
+
 test('an invalid key hands over and alerts, without echoing the key', async () => {
   await api('PUT', '/ai-settings', { token: beta.token, body: { ...beta.settings, apiKey: 'bad-key-SECRET' } });
   await whatsapp('222222', 'price?', { from: '8801700000004' });

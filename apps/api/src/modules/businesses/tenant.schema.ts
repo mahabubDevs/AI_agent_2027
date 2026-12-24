@@ -2,6 +2,7 @@ import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { SchemaTypes, Types } from 'mongoose';
 import { PLATFORM_TZ } from '../../common/time';
 
+export const DEFAULT_HANDOVER = 'A member of our team will reply to you shortly.';
 export type BillingStatus = 'trial' | 'paid' | 'inactive';
 
 /** Not tenant-guarded (it is the tenant): always look it up by its own id. */
@@ -11,7 +12,7 @@ export class Tenant {
   @Prop({ default: '' }) industry: string;
   @Prop({ default: 'active' }) status: 'active' | 'suspended';
   @Prop({ default: PLATFORM_TZ }) timezone: string;
-  @Prop({ default: 'A member of our team will reply to you shortly.' }) handoverMessage: string;
+  @Prop({ default: DEFAULT_HANDOVER }) handoverMessage: string;
   @Prop({ default: 0 }) retentionDays: number;
   /** Bumped on every knowledge or AI settings change, which retires cached answers. */
   @Prop({ default: 1 }) knowledgeVersion: number;

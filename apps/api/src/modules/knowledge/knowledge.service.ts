@@ -6,7 +6,8 @@ import { KnowledgeDocument } from '../documents/document.schema';
 import { Faq } from '../faqs/faq.schema';
 import { Product } from '../products/product.schema';
 import { CachedAnswer } from './answer-cache.schema';
-import { chunk, matchFaq, select, words } from './text';
+import { languageOf } from './language';
+import { chunk, matchFaq, questionKey, select, words } from './text';
 
 const cacheKey = (question: string) => createHash('sha256').update(words(question).join(' ')).digest('hex');
 
@@ -20,8 +21,15 @@ export class KnowledgeService {
     @InjectModel(CachedAnswer.name) private readonly cache: Model<CachedAnswer>,
   ) {}
 
-  async findRule(question: string) {
-    return matchFaq(question, await this.faqs.find().lean());
+  /** `fits` is false when the fixed answer is in another language than the question. */
+  async findRule(question: string): Promise<{ answer: string; fits: boolean } | null> {
+    const faqs = await this.faqs.find().lean();
+    const language = languageOf(question);
+    const speaks = (answer: string) => [language, null].includes(languageOf(answer));
+    const rule = matchFaq(question, faqs.filter((f) => speaks(f.answer))) ?? matchFaq(question, faqs);
+    if (!rule) return null;
+    // For the exact question the business chose this answer itself.
+    return { answer: rule.answer, fits: speaks(rule.answer) || !language || questionKey(rule.question) === questionKey(question) };
   }
 
   cached(question: string, version: number) {

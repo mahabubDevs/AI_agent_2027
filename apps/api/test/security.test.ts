@@ -8,6 +8,7 @@ process.env.MASTER_KEY = randomBytes(32).toString('base64');
 const { seal, open } = require('../dist/core/security/crypto.js');
 const { isInternalAddress, postJson } = require('../dist/core/security/safe-request.js');
 const { matchFaq } = require('../dist/modules/knowledge/text.js');
+const { languageOf } = require('../dist/modules/knowledge/language.js');
 const { windowOpen } = require('../dist/modules/conversations/windows.js');
 
 test('a sealed key opens only for its own tenant', () => {
@@ -28,6 +29,14 @@ test('custom URLs cannot reach the internal network', async () => {
   for (const url of ['http://example.com', 'https://127.0.0.1/x', 'https://[::1]/x', 'https://localhost/x', 'https://2130706433/x']) {
     await assert.rejects(postJson(url, options), /public|HTTPS/i, url);
   }
+});
+
+test('the language of a message is recognised', () => {
+  const cases: [string, string | null][] = [
+    ['কুপন কত টাকা?', 'bangla'], ['coupon er দাম', 'bangla'], ['coupon koto taka', 'banglish'], ['kivabe register korbo', 'banglish'],
+    ['How do I register?', 'english'], ['What is the price of a coupon', 'english'], ['Can I buy more than one coupon at a time?', 'english'], ['👍', null], ['1200', null],
+  ];
+  for (const [text, language] of cases) assert.equal(languageOf(text), language, text);
 });
 
 test('FAQ rules match Bangla and keyword phrases, not loose words', () => {

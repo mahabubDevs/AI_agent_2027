@@ -17,7 +17,9 @@ import { Contact, Conversation, Intent, Message, Source } from '../conversations
 import { sendTarget } from '../conversations/conversations.service';
 import { windowOpen } from '../conversations/windows';
 import { KnowledgeService } from '../knowledge/knowledge.service';
+import { languageOf } from '../knowledge/language';
 import { words } from '../knowledge/text';
+import { handoverText } from './handover-text';
 import { guessIntent } from './intent';
 import { ReplyEngine } from './reply-engine';
 
@@ -75,7 +77,8 @@ export class PipelineService {
     if (asksForHuman(body)) return this.handOver(ctx, 'The customer asked for a person');
 
     const rule = await this.knowledge.findRule(body);
-    if (rule) return this.answer(ctx, 'faq', rule.answer, guessIntent(body));
+    const useRule = () => this.answer(ctx, 'faq', rule!.answer, guessIntent(body));
+    if (rule?.fits) return useRule();
     // A cached answer is only safe for a question that does not lean on earlier messages.
     const standalone = !(await this.messages.exists({
       conversationId: ctx.conversation._id, _id: { $ne: ctx.message._id }, createdAt: { $gte: new Date(Date.now() - DAY) },
@@ -85,8 +88,12 @@ export class PipelineService {
       if (hit) return this.answer(ctx, 'cache', hit.answer, hit.intent as Intent);
     }
     try {
+      // An answer in the wrong language is still better than none when the AI is not set up.
+      if (rule && !(await this.ai.load())) return await useRule();
       await this.answerWithAi(ctx, standalone);
     } catch (error) {
+      if (rule && (error instanceof DailyLimitReached || error instanceof NotAllowedByPlan
+        || (error instanceof ProviderError && (!error.retryable || attempt >= MAX_ATTEMPTS)))) return useRule();
       if (error instanceof DailyLimitReached) return this.handOver(ctx, 'The daily AI limit is used up', 'ai_daily_limit');
       if (error instanceof NotAllowedByPlan) return this.handOver(ctx, 'The plan does not allow this AI provider or model', 'ai_plan');
       if (!(error instanceof ProviderError) || (error.retryable && attempt < MAX_ATTEMPTS)) throw error;
@@ -109,6 +116,7 @@ export class PipelineService {
       industry: ctx.tenant.industry,
       knowledge: await this.knowledge.context(ctx.message.body),
       history,
+      language: languageOf(ctx.message.body),
       complete: (system, messages) => this.ai.run(settings, system, messages),
     });
     if (result.kind === 'handover') {
@@ -151,7 +159,7 @@ export class PipelineService {
     await this.markHuman(ctx, reason, alert);
     // Nothing is posted under a public comment for a handover.
     if (ctx.message.via === 'comment' || !windowOpen(ctx.message.via, ctx.conversation.lastInboundAt)) return;
-    await this.storeReply(ctx, 'system', ctx.tenant.handoverMessage);
+    await this.storeReply(ctx, 'system', handoverText(ctx.tenant.handoverMessage, languageOf(ctx.message.body)));
     await this.deliver(ctx);
   }
 
