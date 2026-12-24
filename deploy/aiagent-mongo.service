@@ -1,0 +1,21 @@
+[Unit]
+Description=AI Reply Platform database
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=aiagent
+Group=aiagent
+Environment=GLIBC_TUNABLES=glibc.pthread.rseq=0
+ExecStart=/usr/bin/mongod --config /etc/aiagent/mongod.conf
+Restart=on-failure
+RestartSec=5
+LimitNOFILE=64000
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/aiagent /var/log/aiagent
+
+[Install]
+WantedBy=multi-user.target

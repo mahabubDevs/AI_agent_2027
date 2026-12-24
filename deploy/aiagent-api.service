@@ -1,0 +1,21 @@
+[Unit]
+Description=AI Reply Platform API
+After=aiagent-mongo.service
+Wants=aiagent-mongo.service
+
+[Service]
+User=aiagent
+Group=aiagent
+WorkingDirectory=/opt/aiagent/app/apps/api
+EnvironmentFile=/etc/aiagent/api.env
+ExecStart=/usr/bin/node dist/main.js
+Restart=always
+RestartSec=5
+MemoryMax=1G
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

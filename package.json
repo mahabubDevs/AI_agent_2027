@@ -1,0 +1,19 @@
+{
+  "name": "ai-reply-platform",
+  "private": true,
+  "workspaces": [
+    "apps/*"
+  ],
+  "scripts": {
+    "start": "node scripts/start.ts",
+    "setup": "node scripts/setup-env.ts",
+    "db": "node scripts/mongo.ts",
+    "build": "npm run build -w apps/api && npm run build -w apps/web",
+    "typecheck": "tsc -p scripts/tsconfig.json && npm run typecheck -w apps/api && npm run typecheck -w apps/web",
+    "seed:admin": "npm run seed:admin -w apps/api",
+    "seed:demo": "npm run seed:demo -w apps/api",
+    "api": "npm run start -w apps/api",
+    "web": "npm run dev -w apps/web",
+    "test": "npm run db && npm test -w apps/api"
+  }
+}

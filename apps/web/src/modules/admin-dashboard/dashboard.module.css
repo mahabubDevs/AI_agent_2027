@@ -1,0 +1,5 @@
+.toolbar { display: flex; justify-content: flex-end; margin-bottom: 0.75rem; }
+.charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(22rem, 1fr)); gap: 1rem; }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: 1rem; }
+.heading { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-2); margin: 0.75rem 0 0.6rem; }
+@media (max-width: 30rem) { .charts { grid-template-columns: minmax(0, 1fr); } }

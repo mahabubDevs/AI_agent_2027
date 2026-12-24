@@ -1,0 +1,351 @@
+import { after, before, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { ADMIN, aiCalls, api, business, comment, connect, deliver, hookOf, metaState, mongoose, origin, pause, sent, start, stop, subscribed, until, whatsapp } from './harness.ts';
+
+type Business = Awaited<ReturnType<typeof business>>;
+let alpha: Business, beta: Business, admin: string;
+
+const db = () => mongoose.connection.db!;
+const inbox = async (b: Business) => (await api('GET', '/conversations', { token: b.token })).body as any[];
+const overview = async (b: Business) => ({
+  alerts: (await api('GET', '/alerts', { token: b.token })).body as any[],
+});
+const adminBusiness = async (name: string) =>
+  ((await api('GET', '/admin/businesses', { token: admin })).body as any[]).find((b) => b.name === name);
+const replies = () => sent.length;
+const nextReply = async (count: number) => {
+  await until(() => sent.length > count, 'a reply');
+  return sent.at(-1)!;
+};
+
+before(async () => {
+  await start();
+  alpha = await business('alpha', '111111');
+  beta = await business('beta', '222222');
+  admin = (await api('POST', '/admin/login', { body: ADMIN })).body.token;
+});
+after(stop);
+
+test('two businesses at once: each reply uses only its own key and knowledge', async () => {
+  await Promise.all([whatsapp('111111', 'price of widget'), whatsapp('222222', 'price of widget')]);
+  await until(() => sent.length === 2, 'two replies');
+  for (const [name, other] of [['alpha', 'beta'], ['beta', 'alpha']]) {
+    const call = aiCalls.find((c) => c.key === `key-${name}-SECRET`)!;
+    assert.equal(call.path, `/${name}/chat/completions`);
+    assert.ok(call.system.includes(`${name}-widget`));
+    assert.ok(!call.system.includes(`${other}-widget`));
+  }
+  assert.ok(!sent.some((s) => s.text.includes('INTENT')));
+});
+
+test('another business cannot be read or changed through the API', async () => {
+  const [theirs] = await inbox(beta);
+  const token = alpha.token;
+  assert.equal((await api('GET', `/conversations/${theirs._id}`, { token })).status, 404);
+  assert.equal((await api('POST', `/conversations/${theirs._id}/reply`, { token, body: { text: 'x' } })).status, 404);
+  const [product] = (await api('GET', '/products', { token: beta.token })).body;
+  assert.equal((await api('DELETE', `/products/${product._id}`, { token })).status, 404);
+  const [channel] = (await api('GET', '/channels', { token: beta.token })).body;
+  assert.equal((await api('DELETE', `/channels/${channel._id}`, { token })).status, 404);
+  assert.equal((await api('GET', '/admin/businesses', { token })).status, 403);
+  assert.equal((await connect(token, 'whatsapp', '222222')).status, 409);
+});
+
+test('the tenant guard refuses queries with no business, or another business', async () => {
+  const { createRequire } = await import('node:module');
+  const require = createRequire(import.meta.url);
+  const { tenantGuard } = require('../dist/core/database/tenant-guard.plugin.js');
+  const { runInTenant } = require('../dist/core/database/tenant-context.js');
+  const schema = new mongoose.Schema({ tenantId: mongoose.Schema.Types.ObjectId, n: Number });
+  schema.plugin(tenantGuard);
+  const Thing = mongoose.model('Thing', schema);
+  const mine = new mongoose.Types.ObjectId(), theirs = new mongoose.Types.ObjectId();
+  await runInTenant(theirs, () => Thing.create({ n: 1 }));
+  await assert.rejects(async () => Thing.find(), /without a tenant/);
+  await assert.rejects(async () => Thing.aggregate([{ $match: {} }]), /without a tenant/);
+  await runInTenant(mine, async () => {
+    assert.equal((await Thing.find()).length, 0);
+    assert.equal((await Thing.aggregate([{ $match: {} }])).length, 0);
+    assert.equal((await Thing.deleteMany({})).deletedCount, 0);
+    await assert.rejects(async () => Thing.find({ tenantId: theirs }), /Cross-tenant/);
+    await assert.rejects(Thing.create({ tenantId: theirs, n: 2 }), /Cross-tenant/);
+    await assert.rejects(async () => Thing.updateMany({}, { $set: { tenantId: theirs } }), /Cross-tenant/);
+  });
+});
+
+test('a redelivered message gets no second reply', async () => {
+  const count = replies();
+  await whatsapp('111111', 'hello there', { id: 'wamid.same', from: '8801700000010' });
+  await whatsapp('111111', 'hello there', { id: 'wamid.same', from: '8801700000010' });
+  await nextReply(count);
+  await pause();
+  assert.equal(replies(), count + 1);
+});
+
+test('a repeated question is answered from the cache until the knowledge changes', async () => {
+  const ask = async (from: string) => {
+    const count = replies();
+    await whatsapp('111111', 'Do you deliver outside Dhaka?', { from });
+    return (await nextReply(count)).text;
+  };
+  const first = await ask('8801700000011');
+  const calls = aiCalls.length;
+  assert.equal(await ask('8801700000012'), first);
+  assert.equal(aiCalls.length, calls);
+  await api('POST', '/products', { token: alpha.token, body: { name: 'new thing', price: 5 } });
+  assert.notEqual(await ask('8801700000013'), first);
+  assert.equal(aiCalls.length, calls + 1);
+});
+
+test('an FAQ answers without calling the AI', async () => {
+  await api('POST', '/faqs', { token: alpha.token, body: { question: 'Where are you?', answer: 'Dhaka' } });
+  const calls = aiCalls.length, count = replies();
+  await whatsapp('111111', 'where are you', { from: '8801700000001' });
+  assert.equal((await nextReply(count)).text, 'Dhaka');
+  assert.equal(aiCalls.length, calls);
+});
+
+test('an unanswerable question goes to a person and AI replies pause', async () => {
+  await whatsapp('111111', 'unknown thing', { from: '8801700000002' });
+  await until(async () => (await inbox(alpha)).some((c) => c.contact === '8801700000002' && c.mode === 'human'), 'handover');
+  const calls = aiCalls.length;
+  await whatsapp('111111', 'still there?', { from: '8801700000002' });
+  await pause();
+  assert.equal(aiCalls.length, calls);
+});
+
+test('no free-form reply after the 24-hour window', async () => {
+  const count = replies();
+  await whatsapp('111111', 'old question', { from: '8801700000003', ageHours: 25 });
+  await until(async () => (await inbox(alpha)).some((c) => c.contact === '8801700000003' && c.mode === 'human'), 'handover');
+  assert.equal(replies(), count);
+});
+
+test('Facebook comments are answered publicly or privately, as the business chooses', async () => {
+  assert.equal((await connect(alpha.token, 'facebook', '333333')).status, 201);
+  assert.deepEqual(subscribed, ['/graph/333333/subscribed_apps?subscribed_fields=messages,feed']);
+  const page = ((await api('GET', '/channels', { token: alpha.token })).body as any[]).find((c) => c.externalId === '333333');
+  const count = replies();
+  await comment('333333', '55_1', 'where are you');
+  await pause();
+  assert.equal(replies(), count, 'comments are off by default');
+
+  await api('PATCH', `/channels/${page._id}`, { token: alpha.token, body: { commentMode: 'public' } });
+  await comment('333333', '55_2', 'where are you');
+  assert.equal((await nextReply(count)).path, '/graph/55_2/comments');
+
+  await api('PATCH', `/channels/${page._id}`, { token: alpha.token, body: { commentMode: 'private' } });
+  await comment('333333', '55_3', 'where are you');
+  assert.deepEqual([(await nextReply(count + 1)).path, sent.at(-1)!.to], ['/graph/333333/messages', '55_3']);
+  const thread = (await inbox(alpha)).find((c) => c.threadId === '55_3');
+  assert.equal((await api('GET', `/conversations/${thread._id}`, { token: alpha.token })).body.canReply, false);
+
+  await comment('333333', '55_4', 'where are you', '333333');
+  await pause();
+  assert.equal(replies(), count + 2, "the Page's own comment is ignored");
+});
+
+test('the connection check names the fault, subscribes the Page and never shows the secret', async () => {
+  const page = ((await api('GET', '/channels', { token: alpha.token })).body as any[]).find((c) => c.externalId === '333333');
+  const check = async () => (await api('POST', `/channels/${page._id}/check`, { token: alpha.token })).body as { ok: boolean; text: string }[];
+  const { path, secret } = hookOf('333333');
+  Object.assign(metaState, { appSecret: 'another', pageFields: [] });
+  const wrong = await check();
+  assert.deepEqual(wrong.map((r) => r.ok), [true, false, true]);
+  assert.ok(!JSON.stringify(wrong).includes(secret));
+  assert.deepEqual(metaState.pageFields, ['messages', 'feed'], 'the Page is subscribed again');
+
+  Object.assign(metaState, { appSecret: secret, callback: `${origin()}/api${path}`, hookFields: ['messages'] });
+  assert.match((await check()).find((r) => !r.ok)!.text, /Subscribe next to: feed/);
+  metaState.hookFields = ['messages', 'feed'];
+  assert.ok((await check()).every((r) => r.ok));
+  assert.equal((await api('POST', `/channels/${page._id}/check`, { token: beta.token })).status, 404);
+
+  metaState.callback = `http://127.0.0.1:1/api${path}`;
+  assert.match((await check()).find((r) => !r.ok)!.text, /no longer answers/);
+  const setUp = (address: string, token = alpha.token) => api('POST', `/channels/${page._id}/webhook`, { token, body: { address } });
+  assert.equal((await setUp('http://127.0.0.1:1')).status, 400, 'a dead address is not sent to Meta');
+  metaState.hookFields = [];
+  assert.ok(((await setUp(`${origin()}/`)).body as any[]).every((r) => r.ok));
+  assert.equal(metaState.callback, `${origin()}/api${path}`);
+  assert.deepEqual(metaState.hookFields, ['messages', 'feed']);
+  assert.equal((await setUp(origin(), beta.token)).status, 404);
+});
+
+test('past comments and their replies can be imported, and are then answered without the AI', async () => {
+  const page = ((await api('GET', '/channels', { token: alpha.token })).body as any[]).find((c) => c.externalId === '333333');
+  assert.equal((await api('GET', `/channels/${page._id}/past-comments`, { token: beta.token })).status, 404);
+  const items = (await api('GET', `/channels/${page._id}/past-comments`, { token: alpha.token })).body;
+  assert.deepEqual(items, [{ question: 'Cash on delivery ache?', answer: 'Yes' }, { question: 'Size ki ki ache?', answer: 'M, L, XL' }]);
+  const save = async () => (await api('POST', '/faqs/bulk', { token: alpha.token, body: { items } })).body;
+  assert.deepEqual(await save(), { added: 2, skipped: 0 });
+  assert.deepEqual(await save(), { added: 0, skipped: 2 });
+
+  await api('PATCH', `/channels/${page._id}`, { token: alpha.token, body: { commentMode: 'public' } });
+  const calls = aiCalls.length, count = replies();
+  await comment('333333', '55_9', 'vai size ki ki ache');
+  assert.equal((await nextReply(count)).text, 'M, L, XL');
+  assert.equal(aiCalls.length, calls);
+});
+
+test('an invalid key hands over and alerts, without echoing the key', async () => {
+  await api('PUT', '/ai-settings', { token: beta.token, body: { ...beta.settings, apiKey: 'bad-key-SECRET' } });
+  await whatsapp('222222', 'price?', { from: '8801700000004' });
+  const alert = await until(async () => (await overview(beta)).alerts[0], 'an alert');
+  assert.match(alert.message, /rejected the API key/);
+  const check = await api('POST', '/ai-settings/test', { token: beta.token });
+  assert.equal(check.body.ok, false);
+  assert.ok(!JSON.stringify([alert, check.body]).includes('SECRET'));
+  await api('PUT', '/ai-settings', { token: beta.token, body: beta.settings });
+});
+
+test('a saved key is not sent to a changed base URL', async () => {
+  const { apiKey, ...changed } = alpha.settings;
+  await api('PUT', '/ai-settings', { token: alpha.token, body: { ...changed, baseUrl: `${changed.baseUrl}-elsewhere` } });
+  assert.equal((await api('GET', '/ai-settings', { token: alpha.token })).body.maskedKey, null);
+  await api('PUT', '/ai-settings', { token: alpha.token, body: alpha.settings });
+});
+
+test('no readable API key or channel token in the database', async () => {
+  for (const { name } of await db().listCollections().toArray()) {
+    const dump = JSON.stringify(await db().collection(name).find().toArray());
+    assert.ok(!dump.includes('SECRET') && !dump.includes('token-111111'), name);
+  }
+});
+
+test('the daily AI limit stops calls and hands over', async () => {
+  await api('PUT', '/ai-settings', { token: beta.token, body: { ...beta.settings, dailyLimit: 0 } });
+  const calls = aiCalls.length;
+  await whatsapp('222222', 'something new', { from: '8801700000020' });
+  await until(async () => (await overview(beta)).alerts.some((a) => a.code === 'ai_daily_limit'), 'the limit alert');
+  assert.equal(aiCalls.length, calls);
+  await api('PUT', '/ai-settings', { token: beta.token, body: beta.settings });
+});
+
+test('PDF and text uploads become knowledge', async () => {
+  const stream = 'BT /F1 12 Tf 20 100 Td (Warranty lasts two years) Tj ET';
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 144] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>',
+    `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`, '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+  ];
+  let pdf = '%PDF-1.4\n';
+  const offsets = objects.map((body, i) => {
+    const at = pdf.length;
+    pdf += `${i + 1} 0 obj\n${body}\nendobj\n`;
+    return at;
+  });
+  const xref = pdf.length;
+  pdf += `xref\n0 6\n0000000000 65535 f \n${offsets.map((o) => `${String(o).padStart(10, '0')} 00000 n \n`).join('')}trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`;
+  const upload = async (name: string, content: string) => {
+    const form = new FormData();
+    form.append('file', new Blob([content]), name);
+    return api('POST', '/documents/upload', { token: alpha.token, raw: form });
+  };
+  assert.equal((await upload('warranty.pdf', pdf)).status, 201);
+  assert.equal((await upload('নীতি.txt', 'ফেরত ৭ দিনের মধ্যে')).status, 201);
+  assert.equal((await upload('virus.exe', 'x')).status, 400);
+  const documents = (await api('GET', '/documents', { token: alpha.token })).body as any[];
+  assert.ok(documents.some((d) => d.content.includes('Warranty lasts two years')));
+  assert.ok(documents.some((d) => d.title === 'নীতি.txt'));
+});
+
+test('Super Admin sees private content only with approval, and every view is logged', async () => {
+  const target = await adminBusiness('alpha');
+  await api('POST', '/admin/access', { token: admin, body: { businessId: target._id, reason: 'support case' } });
+  const [request] = (await api('GET', '/admin/access', { token: admin })).body;
+  const path = `/admin/access/${request._id}/conversations`;
+  assert.equal((await api('GET', path, { token: admin })).status, 403);
+  assert.equal((await api('GET', '/conversations', { token: admin })).status, 403);
+  await api('POST', `/access-requests/${request._id}/approve`, { token: alpha.token, body: { hours: 1 } });
+  const list = await api('GET', path, { token: admin });
+  assert.equal(list.status, 200);
+  assert.ok(list.body.length > 0);
+  const actions = ((await api('GET', '/audit', { token: alpha.token })).body as any[]).map((a) => a.action);
+  assert.ok(actions.includes('access.viewed'));
+  await api('POST', `/access-requests/${request._id}/revoke`, { token: alpha.token });
+  assert.equal((await api('GET', path, { token: admin })).status, 403);
+});
+
+test('daily totals match the underlying logs', async () => {
+  await pause();
+  await api('POST', '/admin/analytics/refresh', { token: admin });
+  const target = await adminBusiness('alpha');
+  const stats = (await api('GET', `/admin/analytics/businesses/${target._id}`, { token: admin })).body;
+  const count = (collection: string, filter: object) =>
+    db().collection(collection).countDocuments({ tenantId: new mongoose.Types.ObjectId(target._id), ...filter });
+  const log = 'customer_interactions';
+  assert.equal(stats.totals.received, await count(log, { direction: 'in' }));
+  assert.equal(stats.totals.aiReplies, await count(log, { source: 'ai', status: 'sent' }));
+  assert.equal(stats.totals.cachedReplies, await count(log, { source: 'cache', status: 'sent' }));
+  assert.equal(stats.totals.apiRequests, await count('ai_request_logs', {}));
+  assert.ok(stats.totals.priceInquiries > 0 && stats.totals.inputTokens > 0);
+  const platform = (await api('GET', '/admin/analytics', { token: admin })).body;
+  assert.equal(platform.today.totalBusinesses, 2);
+  assert.equal(platform.today.whatsappNumbers, 2);
+  assert.ok(!JSON.stringify(platform).includes('price of widget'));
+});
+
+test('plans, subscriptions and plan limits', async () => {
+  const plan = (await api('POST', '/admin/plans', { token: admin, body: { name: 'Starter', priceMonthly: 500, maxChannels: 1 } })).body;
+  await api('POST', '/billing/request', { token: beta.token, body: { planId: plan._id, method: 'bKash', reference: 'TX1' } });
+  const [payment] = (await api('GET', '/admin/payments', { token: admin })).body;
+  assert.equal((await api('POST', `/admin/payments/${payment._id}/approve`, { token: admin })).status, 204);
+  assert.equal((await api('GET', '/billing', { token: beta.token })).body.status, 'paid');
+  assert.equal((await connect(beta.token, 'facebook', '444444')).status, 400);
+  assert.equal((await api('GET', '/admin/analytics', { token: admin })).body.growth.conversionRate, 1);
+
+  await api('POST', '/billing/cancel', { token: beta.token });
+  const count = replies();
+  await whatsapp('222222', 'price?', { from: '8801700000030' });
+  await pause();
+  assert.equal(replies(), count, 'no replies without a subscription');
+});
+
+test('suspending a business stops its replies and keeps its data', async () => {
+  const target = await adminBusiness('alpha');
+  assert.equal((await api('PATCH', `/admin/businesses/${target._id}`, { token: admin, body: { status: 'suspended' } })).status, 200);
+  const count = replies();
+  await whatsapp('111111', 'where are you', { from: '8801700000005' });
+  await pause();
+  assert.equal(replies(), count);
+  assert.ok((await inbox(alpha)).length > 0);
+});
+
+test('a webhook must be signed with that business secret, and only reaches its own channels', async () => {
+  const { path, secret } = hookOf(beta.token);
+  assert.equal((await api('POST', path, { body: { object: 'page' } })).status, 403);
+  assert.equal((await deliver(path, 'another-secret', { object: 'page' })).status, 403);
+  const messages = () => db().collection('customer_interactions').countDocuments({ direction: 'in' });
+  const before = await messages();
+  // Beta signs correctly, but names Alpha's number.
+  const forged = { object: 'whatsapp_business_account', entry: [{ changes: [{ value: {
+    metadata: { phone_number_id: '111111' }, messages: [{ id: 'wamid.forged', from: '1', type: 'text', text: { body: 'hi' } }],
+  } }] }] };
+  assert.equal((await deliver(path, secret, forged)).status, 200);
+  assert.equal(await messages(), before);
+  const { verifyToken } = (await api('GET', '/meta-app', { token: beta.token })).body;
+  const check = (token: string) => api('GET', `${path}?hub.mode=subscribe&hub.verify_token=${token}&hub.challenge=42`);
+  assert.equal((await check(verifyToken)).body, 42);
+  assert.equal((await check('wrong')).status, 403);
+});
+
+test('a business can export and then delete its data', async () => {
+  const gamma = await business('gamma', '555555');
+  const dump = JSON.stringify((await api('GET', '/business/export', { token: gamma.token })).body);
+  assert.ok(dump.includes('gamma-widget'));
+  assert.ok(!/sealed|passwordHash|SECRET/.test(dump));
+  assert.equal((await api('POST', '/business/delete', { token: gamma.token, body: { password: 'wrong' } })).status, 400);
+  assert.equal((await api('POST', '/business/delete', { token: gamma.token, body: { password: 'a-long-password' } })).status, 204);
+  assert.equal((await api('GET', '/me', { token: gamma.token })).status, 401);
+  assert.equal(await db().collection('products').countDocuments({ name: 'gamma-widget' }), 0);
+});
+
+test('changing the password signs out older sessions', async () => {
+  const changed = await api('POST', '/auth/password', {
+    token: beta.token, body: { currentPassword: 'a-long-password', newPassword: 'another-long-password' },
+  });
+  assert.equal(changed.status, 200);
+  assert.equal((await api('GET', '/me', { token: beta.token })).status, 401);
+  assert.equal((await api('GET', '/me', { token: changed.body.token })).status, 200);
+});

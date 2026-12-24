@@ -1,0 +1,5 @@
+.value { display: flex; gap: 0.5rem; align-items: center; margin-bottom: 0.75rem; }
+.value code { flex: 1; min-width: 0; overflow-wrap: anywhere; background: var(--surface-2); border: 1px solid var(--line); border-radius: 0.6rem; padding: 0.5rem 0.75rem; font-size: 0.82rem; }
+.label { display: block; font-size: 0.83rem; font-weight: 600; margin-bottom: 0.25rem; }
+.address { display: block; font-size: 0.83rem; font-weight: 600; margin: 1rem 0 0.75rem; max-width: 34rem; }
+.address input { display: block; width: 100%; box-sizing: border-box; margin-top: 0.3rem; font: inherit; font-weight: 400; color: inherit; background: var(--surface-2); border: 1px solid var(--line); border-radius: 0.6rem; padding: 0.55rem 0.75rem; }

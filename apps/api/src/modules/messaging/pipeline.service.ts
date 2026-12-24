@@ -1,0 +1,189 @@
+/** One inbound message: FAQ rule, cached answer or AI -> send, or hand to a person. */
+import { Injectable } from '@nestjs/common';
+import { InjectModel } from '@nestjs/mongoose';
+import { Model } from 'mongoose';
+import { DAY, dayKey } from '../../common/time';
+import { ProviderError } from '../ai/ai.adapter';
+import { AiService, DailyLimitReached, NotAllowedByPlan } from '../ai/ai.service';
+import { ChatMessage } from '../ai/providers/provider.types';
+import { AlertsService } from '../alerts/alerts.service';
+import { BillingService, isSubscribed } from '../billing/billing.service';
+import { BusinessesService } from '../businesses/businesses.service';
+import { Tenant } from '../businesses/tenant.schema';
+import { Channel } from '../channels/channel.schema';
+import { ChannelsService } from '../channels/channels.service';
+import { SendError } from '../channels/meta.client';
+import { Contact, Conversation, Intent, Message, Source } from '../conversations/conversation.schemas';
+import { sendTarget } from '../conversations/conversations.service';
+import { windowOpen } from '../conversations/windows';
+import { KnowledgeService } from '../knowledge/knowledge.service';
+import { words } from '../knowledge/text';
+import { guessIntent } from './intent';
+import { ReplyEngine } from './reply-engine';
+
+export const MAX_ATTEMPTS = 3;
+const WINDOW_CLOSED = 'The reply window has closed';
+const HUMAN_WORDS = ['human', 'agent', 'মানুষ', 'manush'];
+const asksForHuman = (text: string) => words(text).length <= 6 && words(text).some((w) => HUMAN_WORDS.includes(w));
+
+type Doc<T> = T & { _id: any };
+interface Context {
+  message: Doc<Message>;
+  conversation: Doc<Conversation>;
+  channel: Doc<Channel>;
+  contact: Doc<Contact>;
+  tenant: Doc<Tenant>;
+}
+
+@Injectable()
+export class PipelineService {
+  constructor(
+    @InjectModel(Message.name) private readonly messages: Model<Message>,
+    @InjectModel(Conversation.name) private readonly conversations: Model<Conversation>,
+    @InjectModel(Contact.name) private readonly contacts: Model<Contact>,
+    private readonly businesses: BusinessesService,
+    private readonly channels: ChannelsService,
+    private readonly billing: BillingService,
+    private readonly knowledge: KnowledgeService,
+    private readonly ai: AiService,
+    private readonly alerts: AlertsService,
+    private readonly engine: ReplyEngine,
+  ) {}
+
+  /** Null when nothing should be sent: suspended, unsubscribed or automation off. */
+  private async context(messageId: unknown): Promise<Context | null> {
+    const message = await this.messages.findById(messageId as string).lean();
+    if (!message) return null;
+    const conversation = (await this.conversations.findById(message.conversationId).lean())!;
+    const channel = await this.channels.findById(conversation.channelId);
+    const tenant = await this.businesses.current();
+    const enabled = message.via === 'comment' ? channel?.commentMode !== 'off' : channel?.automation;
+    if (!channel?.active || !enabled || tenant.status !== 'active' || !isSubscribed(tenant)) return null;
+    const contact = (await this.contacts.findById(conversation.contactId).lean())!;
+    return { message, conversation, channel, contact, tenant };
+  }
+
+  async process(messageId: unknown, attempt: number): Promise<void> {
+    const ctx = await this.context(messageId);
+    if (!ctx) return;
+    // A retry sends the stored answer and does not call the AI again.
+    if (await this.messages.exists({ replyTo: ctx.message._id })) return this.deliver(ctx);
+    if (ctx.conversation.mode === 'human') return;
+    const { body, via } = ctx.message;
+    if (!windowOpen(via, ctx.conversation.lastInboundAt)) return this.markHuman(ctx, WINDOW_CLOSED);
+    if (body === '[attachment]') return this.handOver(ctx, 'The customer sent an attachment');
+    if (asksForHuman(body)) return this.handOver(ctx, 'The customer asked for a person');
+
+    const rule = await this.knowledge.findRule(body);
+    if (rule) return this.answer(ctx, 'faq', rule.answer, guessIntent(body));
+    // A cached answer is only safe for a question that does not lean on earlier messages.
+    const standalone = !(await this.messages.exists({
+      conversationId: ctx.conversation._id, _id: { $ne: ctx.message._id }, createdAt: { $gte: new Date(Date.now() - DAY) },
+    }));
+    if (standalone) {
+      const hit = await this.knowledge.cached(body, ctx.tenant.knowledgeVersion);
+      if (hit) return this.answer(ctx, 'cache', hit.answer, hit.intent as Intent);
+    }
+    try {
+      await this.answerWithAi(ctx, standalone);
+    } catch (error) {
+      if (error instanceof DailyLimitReached) return this.handOver(ctx, 'The daily AI limit is used up', 'ai_daily_limit');
+      if (error instanceof NotAllowedByPlan) return this.handOver(ctx, 'The plan does not allow this AI provider or model', 'ai_plan');
+      if (!(error instanceof ProviderError) || (error.retryable && attempt < MAX_ATTEMPTS)) throw error;
+      await this.handOver(ctx, error.message, `ai_${error.code}`);
+    }
+  }
+
+  private async answerWithAi(ctx: Context, standalone: boolean) {
+    const settings = await this.ai.load();
+    if (!settings) return this.handOver(ctx, 'The AI provider is not set up', 'ai_not_configured');
+    const rows = await this.messages.find({
+      conversationId: ctx.conversation._id, status: { $in: ['received', 'sent'] }, source: { $ne: 'system' },
+      createdAt: { $lte: ctx.message.createdAt },
+    }).sort({ createdAt: -1 }).limit(10).lean();
+    const history: ChatMessage[] = rows.reverse().map((m) => ({ role: m.direction === 'in' ? 'user' : 'assistant', content: m.body }));
+    while (history[0]?.role === 'assistant') history.shift();
+
+    const result = await this.engine.answer({
+      businessName: ctx.tenant.name,
+      industry: ctx.tenant.industry,
+      knowledge: await this.knowledge.context(ctx.message.body),
+      history,
+      complete: (system, messages) => this.ai.run(settings, system, messages),
+    });
+    if (result.kind === 'handover') {
+      await this.messages.updateOne({ _id: ctx.message._id }, { $set: { intent: result.intent } });
+      return this.handOver(ctx, 'The AI could not answer from the business knowledge');
+    }
+    if (standalone) await this.knowledge.remember(ctx.message.body, ctx.tenant.knowledgeVersion, result.text, result.intent);
+    await this.answer(ctx, 'ai', result.text, result.intent);
+  }
+
+  private async answer(ctx: Context, source: Source, text: string, intent: Intent) {
+    await this.messages.updateOne({ _id: ctx.message._id }, { $set: { intent } });
+    if (!(await this.billing.consumeReply())) {
+      return this.handOver(ctx, "The plan's monthly reply limit is used up", 'plan_limit');
+    }
+    await this.storeReply(ctx, source, text);
+    await this.deliver(ctx);
+  }
+
+  private async storeReply(ctx: Context, source: Source, body: string) {
+    try {
+      await this.messages.create({
+        conversationId: ctx.conversation._id, contactId: ctx.contact._id, via: ctx.message.via,
+        day: dayKey(new Date(), ctx.tenant.timezone), direction: 'out', source, body,
+        replyTo: ctx.message._id, status: 'pending',
+      });
+    } catch (error: any) {
+      if (error.code !== 11000) throw error;
+    }
+  }
+
+  private async markHuman(ctx: Context, reason: string, alert?: string) {
+    await this.conversations.updateOne({ _id: ctx.conversation._id }, { $set: { mode: 'human', handoverReason: reason } });
+    await this.messages.updateOne({ _id: ctx.message._id }, { $set: { handover: true } });
+    if (alert) await this.alerts.raise(alert, reason);
+  }
+
+  /** The customer is told a person will follow up, and the business sees why. */
+  private async handOver(ctx: Context, reason: string, alert?: string) {
+    await this.markHuman(ctx, reason, alert);
+    // Nothing is posted under a public comment for a handover.
+    if (ctx.message.via === 'comment' || !windowOpen(ctx.message.via, ctx.conversation.lastInboundAt)) return;
+    await this.storeReply(ctx, 'system', ctx.tenant.handoverMessage);
+    await this.deliver(ctx);
+  }
+
+  /** Sends the stored reply to this message, if one is still waiting. */
+  private async deliver(ctx: Context): Promise<void> {
+    const reply = await this.messages.findOne({ replyTo: ctx.message._id, status: 'pending' }).lean();
+    if (!reply) return;
+    const finish = (status: 'sent' | 'failed', error: string | null) => this.messages.updateOne(
+      { _id: reply._id }, { $set: { status, error, responseMs: Date.now() - ctx.message.createdAt.getTime() } });
+    // A person may have taken over while the answer was being prepared.
+    const conversation = (await this.conversations.findById(ctx.conversation._id).lean())!;
+    if (conversation.mode === 'human' && reply.source !== 'system') return void (await finish('failed', 'Taken over by a person'));
+    if (!windowOpen(ctx.message.via, conversation.lastInboundAt)) {
+      await finish('failed', WINDOW_CLOSED);
+      return this.markHuman(ctx, WINDOW_CLOSED);
+    }
+    try {
+      await this.channels.send(ctx.channel, sendTarget(conversation, ctx.channel, ctx.contact), reply.body);
+    } catch (error) {
+      if (error instanceof SendError && error.retryable) throw error;
+      const reason = error instanceof SendError ? error.message : 'Sending failed';
+      await finish('failed', reason);
+      return this.markHuman(ctx, reason, 'send_failed');
+    }
+    await finish('sent', null);
+  }
+
+  /** Every attempt failed: record why and hand the conversation to a person. */
+  async giveUp(messageId: unknown, reason: string) {
+    const ctx = await this.context(messageId);
+    if (!ctx) return;
+    await this.messages.updateMany({ replyTo: ctx.message._id, status: 'pending' }, { $set: { status: 'failed', error: reason } });
+    await this.markHuman(ctx, 'The reply failed repeatedly', 'reply_failed');
+  }
+}

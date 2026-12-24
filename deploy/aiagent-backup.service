@@ -1,0 +1,11 @@
+[Unit]
+Description=AI Reply Platform database backup
+After=aiagent-mongo.service
+
+[Service]
+Type=oneshot
+User=aiagent
+Group=aiagent
+UMask=0077
+# One file per day of the month, so a month of backups is kept and then overwritten.
+ExecStart=/bin/sh -c 'mongodump --quiet --config=/etc/aiagent/backup.yaml --gzip --archive=/var/lib/aiagent/backups/day-$$(date +%%d).gz'

@@ -1,0 +1,26 @@
+.shell { display: grid; grid-template-columns: 16rem minmax(0, 1fr); min-height: 100vh; }
+.side { position: sticky; top: 0; height: 100vh; box-sizing: border-box; overflow-y: auto; border-right: 1px solid var(--line); background: var(--surface); padding: 1.1rem 0.8rem; display: flex; flex-direction: column; gap: 0.1rem; }
+.brand { display: flex; align-items: center; gap: 0.65rem; padding: 0 0.4rem 0.4rem; font-weight: 700; letter-spacing: -0.01em; }
+.brand small { display: block; font-weight: 400; font-size: 0.72rem; color: var(--text-2); }
+.logo { display: grid; place-items: center; width: 2.25rem; height: 2.25rem; border-radius: 0.7rem; color: #fff; background: linear-gradient(135deg, #6366f1, #4338ca); }
+.group { font-size: 0.68rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-2); padding: 1rem 0.65rem 0.3rem; }
+.link { display: flex; align-items: center; gap: 0.65rem; color: var(--text-2); text-decoration: none; padding: 0.48rem 0.65rem; border-radius: 0.6rem; font-size: 0.9rem; }
+.link:hover { background: var(--surface-2); color: var(--text); }
+.active, .active:hover { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.signout { margin-top: auto; padding-top: 1rem; }
+.main { min-width: 0; }
+.header { display: flex; align-items: center; gap: 0.9rem; padding: 1.4rem 2rem 0; max-width: 76rem; }
+.header h1 { margin: 0; font-size: 1.5rem; letter-spacing: -0.02em; }
+.header p { margin: 0; color: var(--text-2); font-size: 0.9rem; }
+.content { padding: 1.25rem 2rem 3rem; max-width: 76rem; }
+.menu { display: none; border: 1px solid var(--line); background: var(--surface); color: inherit; border-radius: 0.6rem; padding: 0.45rem; cursor: pointer; }
+.scrim { display: none; }
+@media (max-width: 56rem) {
+  .shell { grid-template-columns: minmax(0, 1fr); }
+  .side { position: fixed; z-index: 20; width: 16rem; transform: translateX(-100%); visibility: hidden; transition: transform 0.2s, visibility 0.2s; }
+  .open { transform: none; visibility: visible; box-shadow: 0 0 40px rgb(0 0 0 / 0.25); }
+  .scrim { display: block; position: fixed; inset: 0; z-index: 10; background: rgb(0 0 0 / 0.35); border: 0; }
+  .menu { display: inline-flex; }
+  .header { padding: 1rem 1rem 0; }
+  .content { padding: 1rem 1rem 2rem; }
+}
