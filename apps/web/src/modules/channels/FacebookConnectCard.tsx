@@ -46,7 +46,13 @@ export function FacebookConnectCard({ onDone }: { onDone: () => void }) {
       <button type="button" className={styles.facebook} disabled={busy} onClick={start}>{busy ? 'Opening Facebook…' : 'Connect with Facebook'}</button>
       {note && <p role="alert">{note}</p>}
       {login === 'failed' && <p role="alert">The Facebook login could not be completed. Please try again in this same browser.</p>}
-      {login && login !== 'failed' && <ChoosePage key={login} loginId={login} onDone={onDone} onClose={() => setParams({}, { replace: true })} />}
+      {login === 'setup' && (
+        <p role="alert">
+          Facebook refused the platform's Meta app: its App domains or redirect address are not set. Nothing is wrong with your account.
+          The platform admin must fix this under Super Admin → Facebook app.
+        </p>
+      )}
+      {login && login !== 'failed' && login !== 'setup' && <ChoosePage key={login} loginId={login} onDone={onDone} onClose={() => setParams({}, { replace: true })} />}
     </Card>
   );
 }

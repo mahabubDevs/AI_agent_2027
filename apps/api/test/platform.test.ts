@@ -237,6 +237,8 @@ test('a business connects its Page by signing in at Facebook, with the platform 
     return { id: await back(), again: back };
   };
   assert.equal((await attempt('good', 'fb_login=someone-else')).id, 'failed', 'another browser cannot finish the login');
+  const misconfigured = await fetch(`${origin()}/api/facebook/callback?error_code=191&error_message=x`, { redirect: 'manual' });
+  assert.match(misconfigured.headers.get('location')!, /facebook=setup$/, 'a refused Meta app is not blamed on the visitor');
   const refused = await attempt('bad');
   assert.match((await api('GET', `/facebook/logins/${refused.id}`, { token: alpha.token })).body.error, /refused/);
 

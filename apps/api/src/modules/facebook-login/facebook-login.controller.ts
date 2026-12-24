@@ -36,7 +36,9 @@ export class FacebookLoginController {
     const id = await this.login.finish(query, browserKey);
     res.clearCookie(COOKIE, { path: PATH });
     res.setHeader('referrer-policy', 'no-referrer');
-    res.redirect(302, `${env.publicUrl ?? ''}/channels?facebook=${id ?? 'failed'}`);
+    // Without a state but with an error code, Facebook refused the Meta app's own settings, not the visitor.
+    const problem = query.error_code && !query.state ? 'setup' : 'failed';
+    res.redirect(302, `${env.publicUrl ?? ''}/channels?facebook=${id ?? problem}`);
   }
 
   @Get('logins/:id')

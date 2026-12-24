@@ -15,7 +15,7 @@ export type SendTarget =
 export class MetaClient {
   private call(path: string, token: string, body?: unknown) {
     return postJson(`${env.metaGraphUrl}/${path}`, {
-      headers: { authorization: `Bearer ${token}` }, body, timeoutMs: 10_000,
+      headers: { authorization: `Bearer ${token}`, 'accept-language': 'en-US' }, body, timeoutMs: 10_000,
       allowPrivate: true, // the URL comes from server config, never from a tenant
     });
   }
@@ -31,13 +31,13 @@ export class MetaClient {
   }
 
   /** A call whose answer or refusal is shown to the business. Meta's text is kept, never the token. */
-  async ask(path: string, token: string, body?: unknown): Promise<{ ok: boolean; json: any; error: string }> {
+  async ask(path: string, token: string, body?: unknown): Promise<{ ok: boolean; json: any; error: string; code?: number }> {
     try {
       const response = await this.call(path, token, body);
       const json = JSON.parse(response.body);
       if (response.status === 200 && !json.error) return { ok: true, json, error: '' };
       const reason = String(json.error?.message ?? `HTTP ${response.status}`).replaceAll(token, '[hidden]').replaceAll(token.split('|').at(-1)!, '[hidden]').slice(0, 300);
-      return { ok: false, json: null, error: reason };
+      return { ok: false, json: null, error: reason, code: json.error?.code };
     } catch {
       return { ok: false, json: null, error: 'Meta could not be reached' };
     }

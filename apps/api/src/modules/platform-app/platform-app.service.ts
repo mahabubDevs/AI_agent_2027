@@ -56,7 +56,16 @@ export class PlatformAppService {
     } catch (error) {
       return { warning: `Saved, but the webhook is not set: ${(error as Error).message}` };
     }
+    if (await this.redirectRefused(saved)) {
+      return { warning: 'Saved, but Facebook does not accept the redirect address yet. Do step 1 in your Meta app, then press this button again.' };
+    }
     return {};
+  }
+
+  /** Meta checks the redirect address before the code, so a made-up code shows whether the address is allowed. */
+  private async redirectRefused(app: { appId: string; secret: string }) {
+    const query = new URLSearchParams({ client_id: app.appId, client_secret: app.secret, redirect_uri: this.redirectUri!, code: 'check' });
+    return (await this.meta.ask(`oauth/access_token?${query}`, `${app.appId}|${app.secret}`)).code === 191;
   }
 
   async byWebhookKey(webhookKey: string) {

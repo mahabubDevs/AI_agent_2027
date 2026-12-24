@@ -8,9 +8,15 @@ export function AdminMetaAppPage() {
   if (!data) return <Card><Status error={error} /></Card>;
   return (
     <>
-      <Card title="1. Add this address in your Meta app">
-        <Muted>In your Meta app: Facebook Login → Settings → Valid OAuth Redirect URIs. Paste this and save.</Muted>
-        {data.redirectUri ? <CopyValue label="Redirect address" value={data.redirectUri} /> : <p>PUBLIC_URL is not set on the server.</p>}
+      <Card title="1. Add these two in your Meta app">
+        {data.redirectUri ? (
+          <>
+            <Muted>App settings → Basic → App domains. Paste this, press Enter and save.</Muted>
+            <CopyValue label="App domain" value={new URL(data.redirectUri).hostname} />
+            <Muted>Facebook Login → Settings → Valid OAuth Redirect URIs. Paste this, press Enter and save.</Muted>
+            <CopyValue label="Redirect address" value={data.redirectUri} />
+          </>
+        ) : <p>PUBLIC_URL is not set on the server.</p>}
       </Card>
       <Card title="2. Your Meta app">
         <Muted>
