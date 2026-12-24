@@ -1,23 +1,10 @@
 import { useState } from 'react';
 import { request } from '../../shared/api/client';
 import { useQuery } from '../../shared/api/useQuery';
-import { Badge, Button, Card, Form, Muted, Status } from '../../shared/ui';
+import { Badge, Card, CopyValue, Form, Muted, Status } from '../../shared/ui';
 import styles from './meta.module.css';
 import { publicAddress } from './publicAddress';
 import type { MetaAppView } from './types';
-
-function CopyValue({ label, value }: { label: string; value: string }) {
-  const [copied, setCopied] = useState(false);
-  return (
-    <>
-      <span className={styles.label}>{label}</span>
-      <div className={styles.value}>
-        <code>{value}</code>
-        <Button onClick={() => navigator.clipboard.writeText(value).then(() => setCopied(true))}>{copied ? 'Copied' : 'Copy'}</Button>
-      </div>
-    </>
-  );
-}
 
 export function MetaAppCard() {
   const { data, error, reload } = useQuery<MetaAppView>('/meta-app');

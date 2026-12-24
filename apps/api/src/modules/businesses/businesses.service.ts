@@ -4,7 +4,7 @@ import { Connection, Model } from 'mongoose';
 import { currentTenant } from '../../core/database/tenant-context';
 import { Tenant } from './tenant.schema';
 
-const SECRETS = '-sealedKey -sealedToken -sealedSecret -passwordHash';
+const SECRETS = '-sealedKey -sealedToken -sealedSecret -sealedPages -passwordHash';
 
 @Injectable()
 export class BusinessesService {

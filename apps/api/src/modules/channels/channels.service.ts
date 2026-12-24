@@ -10,6 +10,8 @@ import { Channel, ChannelType, CommentMode } from './channel.schema';
 import { MetaClient, SendTarget } from './meta.client';
 import { PageToken, PageTokenService } from './page-token.service';
 
+type NewChannel = Pick<Channel, 'type' | 'externalId' | 'name' | 'commentMode'>;
+
 @Injectable()
 export class ChannelsService {
   constructor(
@@ -41,11 +43,7 @@ export class ChannelsService {
     return this.channels.findOne({ type, externalId, active: true }, null, CROSS_TENANT).lean();
   }
 
-  async connect(data: { type: ChannelType; externalId: string; name: string; accessToken: string; commentMode: CommentMode }) {
-    const plan = await this.billing.planOf(await this.businesses.current());
-    if (plan?.maxChannels && (await this.channels.countDocuments({ active: true })) >= plan.maxChannels) {
-      throw new BadRequestException(`Your plan allows ${plan.maxChannels} channel(s)`);
-    }
+  async connect(data: NewChannel & { accessToken: string }) {
     const { accessToken, ...channel } = data;
     if (channel.type !== 'facebook') channel.commentMode = 'off';
     if (!(await this.meta.verify(data.externalId, accessToken))) {
@@ -53,14 +51,33 @@ export class ChannelsService {
     }
     const { token, warning }: PageToken = data.type === 'facebook'
       ? await this.pageTokens.longLived(data.externalId, accessToken) : { token: accessToken };
-    try {
-      await this.channels.create({ ...channel, sealedToken: seal(token, currentTenant()) });
-    } catch (error: any) {
-      if (error.code === 11000) throw new ConflictException('That Page or number is already connected');
-      throw error;
+    return this.store(channel, token, false, warning);
+  }
+
+  /** A Page chosen after signing in at Facebook. Facebook itself vouched for the token. */
+  connectFromLogin(page: Omit<NewChannel, 'type'>, token: string) {
+    return this.store({ ...page, type: 'facebook' }, token, true);
+  }
+
+  /** Connecting a Page the business already has replaces its token and keeps its history. */
+  private async store(channel: NewChannel, token: string, viaPlatform: boolean, warning?: string) {
+    const data = { ...channel, viaPlatform, sealedToken: seal(token, currentTenant()) };
+    const { type, externalId } = channel;
+    const replaced = await this.channels.updateOne({ type, externalId, active: true }, { $set: data });
+    if (!replaced.matchedCount) {
+      const plan = await this.billing.planOf(await this.businesses.current());
+      if (plan?.maxChannels && (await this.channels.countDocuments({ active: true })) >= plan.maxChannels) {
+        throw new BadRequestException(`Your plan allows ${plan.maxChannels} channel(s)`);
+      }
+      try {
+        await this.channels.create(data);
+      } catch (error: any) {
+        if (error.code === 11000) throw new ConflictException('That Page or number is already connected to another account');
+        throw error;
+      }
     }
-    if (data.type === 'facebook' && !(await this.meta.subscribePage(data.externalId, token))) {
-      return { warning: 'Connected, but Meta did not subscribe the Page. Check that the token has pages_manage_metadata, then disconnect and connect again.' };
+    if (type === 'facebook' && !(await this.meta.subscribePage(externalId, token))) {
+      return { warning: 'Connected, but Meta did not subscribe the Page. Press "Check connection" to see why.' };
     }
     return warning ? { warning: `Connected. ${warning}` } : {};
   }

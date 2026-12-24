@@ -14,6 +14,8 @@ export class Channel {
   @Prop({ required: true }) externalId: string;
   @Prop({ required: true }) name: string;
   @Prop(NULLABLE_STRING) sealedToken: string | null;
+  /** Connected with the platform's own Meta app instead of the business's. */
+  @Prop({ default: false }) viaPlatform: boolean;
   /** Automatic replies to direct messages. */
   @Prop({ default: true }) automation: boolean;
   @Prop({ type: String, default: 'off' }) commentMode: CommentMode;

@@ -53,16 +53,23 @@ function startFake() {
           });
         }
         const query = new URL(url, 'http://x').searchParams;
-        if (url === '/graph/app?fields=id') return reply(200, { id: '777' });
+        if (url === '/graph/app?fields=id') return reply(200, { id: '77777' });
+        if (url === '/graph/77777?fields=id,name') {
+          return req.headers.authorization === 'Bearer 77777|platform-app-SECRET' ? reply(200, { id: '77777', name: 'Platform app' }) : reply(400, { error: { message: 'Invalid secret platform-app-WRONG' } });
+        }
+        if (query.get('code')) return query.get('code') === 'good' ? reply(200, { access_token: 'user' }) : reply(400, { error: { message: 'Bad code' } });
+        if (url.startsWith('/graph/me/accounts')) {
+          return reply(200, { data: req.headers.authorization === 'Bearer long-user' ? [{ id: '454545', name: 'Login Page', access_token: 'token-454545-SECRET' }] : [] });
+        }
         if (url.startsWith('/graph/oauth/access_token')) return reply(200, { access_token: `long-${query.get('fb_exchange_token')}` });
         if (url === '/graph/333333?fields=access_token') return reply(200, { access_token: `page-of-${req.headers.authorization!.slice(7)}` });
         if (url.startsWith('/graph/debug_token')) {
           const ok = query.get('input_token') === 'page-of-long-token-333333';
           return reply(200, { data: { type: ok ? 'PAGE' : 'USER', expires_at: metaState.expiresAt } });
         }
-        if (url === '/graph/app?fields=id,name') return reply(200, { id: '777', name: 'Shop app' });
-        if (url.startsWith('/graph/777/subscriptions')) {
-          if (req.headers.authorization !== `Bearer 777|${metaState.appSecret}`) return reply(400, { error: { message: `Bad token ${req.headers.authorization!.slice(7)}` } });
+        if (url === '/graph/app?fields=id,name') return reply(200, { id: '77777', name: 'Shop app' });
+        if (url.startsWith('/graph/77777/subscriptions')) {
+          if (req.headers.authorization !== `Bearer 77777|${metaState.appSecret}`) return reply(400, { error: { message: `Bad token ${req.headers.authorization!.slice(7)}` } });
           if (req.method === 'POST') {
             const query = new URL(url, 'http://x').searchParams;
             Object.assign(metaState, { callback: query.get('callback_url'), hookFields: query.get('fields')!.split(',') });
@@ -71,13 +78,14 @@ function startFake() {
           return reply(200, { data: [{ object: 'page', callback_url: metaState.callback, fields: metaState.hookFields.map((name) => ({ name })) }] });
         }
         if (req.method === 'GET' && url.endsWith('/subscribed_apps')) {
-          return reply(200, { data: metaState.pageFields.length ? [{ id: '777', subscribed_fields: metaState.pageFields }] : [] });
+          return reply(200, { data: metaState.pageFields.length ? [{ id: '77777', subscribed_fields: metaState.pageFields }] : [] });
         }
         if (url.includes('/subscribed_apps')) {
           metaState.pageFields = url.split('subscribed_fields=')[1].split(',');
           subscribed.push(url);
           return reply(200, { success: true });
         }
+        if (!body) return reply(404, { error: { message: `The fake Meta has no answer for ${url}` } });
         sent.push({
           path: url, to: body.to ?? body.recipient?.id ?? body.recipient?.comment_id ?? '',
           text: body.text?.body ?? body.message?.text ?? body.message,
@@ -189,6 +197,7 @@ export async function start() {
     MONGODB_URL: testDbUrl,
     META_GRAPH_URL: `http://127.0.0.1:${(fake.address() as { port: number }).port}/graph`,
     ALLOW_PRIVATE_PROVIDER_URLS: 'true',
+    PUBLIC_URL: `http://127.0.0.1:${port}`,
     ADMIN_EMAIL: ADMIN.email,
     ADMIN_PASSWORD: ADMIN.password,
   });

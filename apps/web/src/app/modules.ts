@@ -3,6 +3,7 @@ import { routes as access } from '../modules/access';
 import { routes as adminAccess } from '../modules/admin-access';
 import { routes as adminBusinesses } from '../modules/admin-businesses';
 import { routes as adminDashboard } from '../modules/admin-dashboard';
+import { routes as adminMetaApp } from '../modules/admin-meta-app';
 import { routes as adminPlans } from '../modules/admin-plans';
 import { routes as adminPricing } from '../modules/admin-pricing';
 import { routes as aiSettings } from '../modules/ai-settings';
@@ -20,5 +21,5 @@ import { routes as staff } from '../modules/staff';
 
 export const allRoutes = [
   overview, inbox, history, analytics, products, faqs, documents, channels, aiSettings, billing, staff, access, settings,
-  adminDashboard, adminBusinesses, adminPlans, adminPricing, adminAccess,
+  adminDashboard, adminBusinesses, adminPlans, adminPricing, adminMetaApp, adminAccess,
 ].flat();

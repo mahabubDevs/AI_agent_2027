@@ -216,6 +216,59 @@ test('replies follow the language of the customer', async () => {
   assert.match(await ask('unknown jinish ache naki', '8801900000004'), /^Amader/);
 });
 
+test('a business connects its Page by signing in at Facebook, with the platform app', async () => {
+  const start = (token: string) => fetch(`${origin()}/api/facebook/start`, { method: 'POST', headers: { authorization: `Bearer ${token}` } });
+  const saveApp = (appSecret: string) => api('PUT', '/admin/meta-app', { token: admin, body: { appId: '77777', appSecret } });
+  assert.equal((await start(alpha.token)).status, 400, 'not set up yet');
+  assert.equal((await api('PUT', '/admin/meta-app', { token: alpha.token, body: { appId: '77777', appSecret: 'platform-app-SECRET' } })).status, 403);
+  assert.equal((await saveApp('platform-app-WRONG')).status, 400);
+  metaState.appSecret = 'platform-app-SECRET';
+  assert.deepEqual((await saveApp('platform-app-SECRET')).body, {});
+  assert.deepEqual(metaState.hookFields, ['messages', 'feed']);
+  assert.ok(!JSON.stringify((await api('GET', '/admin/meta-app', { token: admin })).body).includes('SECRET'));
+
+  const attempt = async (code: string, browser?: string) => {
+    const begun = await start(alpha.token);
+    const url = new URL((await begun.json()).url);
+    assert.equal(url.searchParams.get('redirect_uri'), `${origin()}/api/facebook/callback`);
+    const cookie = browser ?? begun.headers.get('set-cookie')!.split(';')[0];
+    const back = () => fetch(`${origin()}/api/facebook/callback?state=${url.searchParams.get('state')}&code=${code}`, { redirect: 'manual', headers: { cookie } })
+      .then((r) => r.headers.get('location')!.split('facebook=')[1]);
+    return { id: await back(), again: back };
+  };
+  assert.equal((await attempt('good', 'fb_login=someone-else')).id, 'failed', 'another browser cannot finish the login');
+  const refused = await attempt('bad');
+  assert.match((await api('GET', `/facebook/logins/${refused.id}`, { token: alpha.token })).body.error, /refused/);
+
+  const { id, again } = await attempt('good');
+  assert.equal(await again(), 'failed', 'a login works once');
+  assert.deepEqual((await api('GET', `/facebook/logins/${id}`, { token: alpha.token })).body, { error: null, pages: [{ id: '454545', name: 'Login Page' }] });
+  assert.equal((await api('GET', `/facebook/logins/${id}`, { token: beta.token })).status, 404);
+  const choose = (token: string, pageId = '454545') => api('POST', `/facebook/logins/${id}/connect`, { token, body: { pageId } });
+  assert.equal((await choose(beta.token)).status, 404);
+  assert.equal((await choose(alpha.token, '555555')).status, 404);
+  assert.deepEqual((await choose(alpha.token)).body, {});
+  assert.deepEqual((await choose(alpha.token)).body, {}, 'connecting again renews the token');
+
+  const page = ((await api('GET', '/channels', { token: alpha.token })).body as any[]).filter((c) => c.externalId === '454545');
+  assert.equal(page.length, 1);
+  assert.ok(((await api('POST', `/channels/${page[0]._id}/check`, { token: alpha.token })).body as any[]).every((r) => r.ok));
+  const hook = new URL(metaState.callback).pathname.replace('/api', '');
+  const event = (pageId: string, commentId: string) => ({ object: 'page', entry: [{ id: pageId, changes: [{ field: 'feed', value: {
+    item: 'comment', verb: 'add', comment_id: commentId, message: 'Cash on delivery ache?', from: { id: '900009', name: 'Karim' }, created_time: Math.floor(Date.now() / 1000) } }] }] });
+  const count = replies();
+  assert.equal((await deliver(hook, 'platform-app-WRONG', event('454545', '66_0'))).status, 403);
+  await deliver(hook, 'platform-app-SECRET', event('333333', '66_1'));
+  await pause();
+  assert.equal(replies(), count, 'the platform app cannot feed a Page that uses its own app');
+  await deliver(hook, 'platform-app-SECRET', event('454545', '66_2'));
+  assert.equal((await nextReply(count)).path, '/graph/66_2/comments');
+
+  const own = ((await api('GET', '/channels', { token: alpha.token })).body as any[]).find((c) => c.externalId === '333333');
+  assert.equal((await api('POST', `/channels/${own._id}/webhook`, { token: alpha.token, body: { address: origin() } })).status, 400, 'the shared webhook cannot be taken over');
+  assert.ok(!JSON.stringify((await api('GET', '/business/export', { token: alpha.token })).body).includes('sealedPages'));
+});
+
 test('an invalid key hands over and alerts, without echoing the key', async () => {
   await api('PUT', '/ai-settings', { token: beta.token, body: { ...beta.settings, apiKey: 'bad-key-SECRET' } });
   await whatsapp('222222', 'price?', { from: '8801700000004' });

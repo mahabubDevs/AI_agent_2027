@@ -15,6 +15,8 @@ export const env = {
   get masterKey() { return required('MASTER_KEY'); },
   get metaGraphUrl() { return required('META_GRAPH_URL'); },
   get port() { return Number(process.env.PORT ?? 4000); },
+  /** The site's own address, such as https://example.com. Needed for "Connect with Facebook". */
+  get publicUrl() { return process.env.PUBLIC_URL ? new URL(process.env.PUBLIC_URL).origin : null; },
   get trialDays() { return Number(process.env.TRIAL_DAYS ?? 14); },
   get allowPrivateProviderUrls() {
     return process.env.ALLOW_PRIVATE_PROVIDER_URLS === 'true' && process.env.NODE_ENV !== 'production';

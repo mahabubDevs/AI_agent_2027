@@ -16,9 +16,11 @@ import { ChannelsModule } from './modules/channels/channels.module';
 import { ConversationsModule } from './modules/conversations/conversations.module';
 import { DocumentsModule } from './modules/documents/documents.module';
 import { FaqsModule } from './modules/faqs/faqs.module';
+import { FacebookLoginModule } from './modules/facebook-login/facebook-login.module';
 import { HealthModule } from './modules/health/health.module';
 import { MetaAppModule } from './modules/meta-app/meta-app.module';
 import { MessagingModule } from './modules/messaging/messaging.module';
+import { PlatformAppModule } from './modules/platform-app/platform-app.module';
 import { ProductsModule } from './modules/products/products.module';
 import { StaffModule } from './modules/staff/staff.module';
 
@@ -28,7 +30,8 @@ import { StaffModule } from './modules/staff/staff.module';
     ThrottlerModule.forRoot([{ ttl: 60_000, limit: 100 }]),
     AuthModule, StaffModule, BusinessesModule, BillingModule, AuditModule, AlertsModule,
     AiModule, ChannelsModule, ProductsModule, FaqsModule, DocumentsModule,
-    ConversationsModule, MessagingModule, MetaAppModule, AnalyticsModule, AdminModule, AccessModule, HealthModule,
+    ConversationsModule, MessagingModule, MetaAppModule, PlatformAppModule, FacebookLoginModule,
+    AnalyticsModule, AdminModule, AccessModule, HealthModule,
   ],
   providers: [{ provide: APP_INTERCEPTOR, useClass: TenantInterceptor }],
 })

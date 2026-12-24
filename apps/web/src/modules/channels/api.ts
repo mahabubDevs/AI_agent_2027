@@ -6,5 +6,7 @@ export const channelsApi = {
   update: (id: string, body: Partial<Pick<Channel, 'automation' | 'commentMode'>>) => request(`/channels/${id}`, 'PATCH', body),
   check: (id: string) => request<CheckResult[]>(`/channels/${id}/check`, 'POST'),
   setUpWebhook: (id: string, address: string) => request<CheckResult[]>(`/channels/${id}/webhook`, 'POST', { address }),
+  startLogin: () => request<{ url: string }>('/facebook/start', 'POST'),
+  connectFromLogin: (loginId: string, body: unknown) => request<{ warning?: string }>(`/facebook/logins/${loginId}/connect`, 'POST', body),
   disconnect: (id: string) => request(`/channels/${id}`, 'DELETE'),
 };

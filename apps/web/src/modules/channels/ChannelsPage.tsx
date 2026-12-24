@@ -1,13 +1,16 @@
 import { useState } from 'react';
 import { useQuery } from '../../shared/api/useQuery';
-import { Actions, attempt, Badge, Button, Card, DataTable, Form, Status } from '../../shared/ui';
+import { Actions, attempt, Badge, Button, Card, DataTable, Status } from '../../shared/ui';
 import { channelsApi } from './api';
-import { MetaAppCard } from './MetaAppCard';
+import { FacebookConnectCard } from './FacebookConnectCard';
+import styles from './meta.module.css';
+import { OwnAppSetup } from './OwnAppSetup';
 import { publicAddress } from './publicAddress';
 import type { Channel, CheckResult } from './types';
 
 export function ChannelsPage() {
   const { data, error, reload } = useQuery<Channel[]>('/channels');
+  const { data: ready } = useQuery<{ ready: boolean }>('/facebook/status');
   const [checks, setChecks] = useState<{ name: string; results: CheckResult[] | null } | null>(null);
   const show = (c: Channel, work: Promise<CheckResult[]>) => {
     setChecks({ name: c.name, results: null });
@@ -18,26 +21,15 @@ export function ChannelsPage() {
   };
   return (
     <>
-      <MetaAppCard />
-      <Card title="2. Connect a Page or number">
-        <Form clearOnSave submit="Connect" initial={{ type: 'facebook', commentMode: 'public' }}
-          fields={[
-            { name: 'type', label: 'Type', type: 'select', options: [{ value: 'facebook', label: 'Facebook Page' }, { value: 'whatsapp', label: 'WhatsApp number' }] },
-            { name: 'externalId', label: 'Page ID or WhatsApp phone number ID', placeholder: 'Example: 123456789012345', hint: 'Numbers only. On Facebook: your Page → About → Page transparency → Page ID.' },
-            { name: 'name', label: 'Name', placeholder: 'Example: Lucky Shop', hint: 'Any name you will recognise' },
-            { name: 'accessToken', label: 'Access token', type: 'password', hint: 'The Page access token from your Meta app. Not your login password. It is exchanged for a long-lasting one.' },
-            { name: 'commentMode', label: 'Comment replies (Facebook Page only)', type: 'select', options: [
-              { value: 'public', label: 'Reply publicly under the comment' },
-              { value: 'private', label: 'Reply privately by message' },
-              { value: 'off', label: 'Do not reply to comments' },
-            ] },
-          ]}
-          onSubmit={async (values) => {
-            const { warning } = await channelsApi.connect(values);
-            reload();
-            return warning;
-          }} />
-      </Card>
+      {ready?.ready ? (
+        <>
+          <FacebookConnectCard onDone={reload} />
+          <details className={styles.own}>
+            <summary>WhatsApp, or your own Meta app</summary>
+            <OwnAppSetup onDone={reload} />
+          </details>
+        </>
+      ) : <OwnAppSetup onDone={reload} />}
       <Card>
         {!data ? <Status error={error} /> : (
           <DataTable rows={data} columns={[
@@ -57,7 +49,7 @@ export function ChannelsPage() {
             ['', (c) => (
               <Actions>
                 {c.type === 'facebook' && <Button onClick={() => show(c, channelsApi.check(c._id))}>Check connection</Button>}
-                {c.type === 'facebook' && (
+                {c.type === 'facebook' && !c.viaPlatform && (
                   <Button onClick={() => show(c, channelsApi.setUpWebhook(c._id, publicAddress.get()))}>Set up webhook</Button>
                 )}
                 <Button variant="danger" onClick={() => confirm('Disconnect this channel?') && attempt(channelsApi.disconnect(c._id), reload)}>Disconnect</Button>

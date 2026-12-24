@@ -46,6 +46,12 @@ Anyone with direct database access can read every business's messages.
 
 ## Connect Meta
 
+**Connect with Facebook** (needs `PUBLIC_URL`): the Super Admin saves one Meta app under **Facebook app**,
+after adding the redirect address shown there to its Facebook Login settings. Businesses then press a
+button in **Channels**, sign in at Facebook and choose their Page.
+
+A business can also use its own Meta app, and WhatsApp always works this way:
+
 1. Each business uses its own Meta app. In **Channels**, save its App Secret.
 2. In **Channels**, add the Page ID or WhatsApp phone number ID with its access token.
 3. Press **Set up webhook** next to the Page. During development, first run a tunnel to port 4000 and
@@ -76,7 +82,7 @@ Keep a copy of `/etc/aiagent/api.env` somewhere safe. A backup cannot be fully u
 
 - Hermes Agent: `modules/messaging/reply-engine.ts` is where it plugs in.
 - Online payment gateway: businesses send a payment reference and the Super Admin approves it.
-- Email (verification, password reset), Meta embedded signup, template messages.
+- Email (verification, password reset), WhatsApp embedded signup, template messages.
 - Semantic knowledge search (keyword overlap today), scanned-PDF text recognition.
 - Off-server backups, load testing of the quality targets.
 

@@ -10,6 +10,8 @@ const defaults: Record<string, string> = {
   MASTER_KEY: randomBytes(32).toString('base64'),
   PORT: '4000',
   META_GRAPH_URL: 'https://graph.facebook.com/v23.0',
+  // The https address of the deployed site. Empty: "Connect with Facebook" is off.
+  PUBLIC_URL: '',
   TRIAL_DAYS: '14',
   ALLOW_PRIVATE_PROVIDER_URLS: 'false',
 };

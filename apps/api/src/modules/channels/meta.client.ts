@@ -36,7 +36,7 @@ export class MetaClient {
       const response = await this.call(path, token, body);
       const json = JSON.parse(response.body);
       if (response.status === 200 && !json.error) return { ok: true, json, error: '' };
-      const reason = String(json.error?.message ?? `HTTP ${response.status}`).replaceAll(token, '[hidden]').slice(0, 300);
+      const reason = String(json.error?.message ?? `HTTP ${response.status}`).replaceAll(token, '[hidden]').replaceAll(token.split('|').at(-1)!, '[hidden]').slice(0, 300);
       return { ok: false, json: null, error: reason };
     } catch {
       return { ok: false, json: null, error: 'Meta could not be reached' };

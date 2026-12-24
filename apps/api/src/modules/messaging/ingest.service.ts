@@ -18,10 +18,13 @@ export class IngestService {
     private readonly businesses: BusinessesService,
   ) {}
 
-  /** `tenantId` is the business whose secret signed the call; it can only feed its own channels. */
-  async ingest(inbound: Inbound, tenantId: string): Promise<void> {
+  /**
+   * `tenantId` is the business whose secret signed the call; it can only feed its own channels.
+   * Null means the platform's app signed it, which only feeds Pages connected through that app.
+   */
+  async ingest(inbound: Inbound, tenantId: string | null): Promise<void> {
     const channel = await this.channels.route(inbound.channelType, inbound.accountId);
-    if (!channel || String(channel.tenantId) !== tenantId) return;
+    if (!channel || (tenantId === null ? !channel.viaPlatform : String(channel.tenantId) !== tenantId)) return;
     await runInTenant(channel.tenantId, async () => {
       if (await this.messages.exists({ via: inbound.via, externalId: inbound.externalId })) return; // repeated delivery
       const before = await this.contacts.findOneAndUpdate(
