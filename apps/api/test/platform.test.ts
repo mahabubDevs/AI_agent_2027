@@ -172,6 +172,18 @@ test('the connection check names the fault, subscribes the Page and never shows 
   assert.equal((await setUp(origin(), beta.token)).status, 404);
 });
 
+test('a connected Page keeps the long-lasting token, or says when it ends', async () => {
+  const page = async () => ((await api('GET', '/channels', { token: alpha.token })).body as any[]).find((c) => c.externalId === '333333');
+  const again = async () => {
+    await api('DELETE', `/channels/${(await page())._id}`, { token: alpha.token });
+    return (await connect(alpha.token, 'facebook', '333333')).body;
+  };
+  assert.deepEqual(await again(), {}, 'a Page token that does not end needs no warning');
+  metaState.expiresAt = Date.UTC(2030, 0, 2) / 1000;
+  assert.match((await again()).warning, /stops working on 2030-01-02/);
+  metaState.expiresAt = 0;
+});
+
 test('past comments and their replies can be imported, and are then answered without the AI', async () => {
   const page = ((await api('GET', '/channels', { token: alpha.token })).body as any[]).find((c) => c.externalId === '333333');
   assert.equal((await api('GET', `/channels/${page._id}/past-comments`, { token: beta.token })).status, 404);

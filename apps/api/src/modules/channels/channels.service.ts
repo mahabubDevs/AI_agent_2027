@@ -8,12 +8,14 @@ import { BillingService } from '../billing/billing.service';
 import { BusinessesService } from '../businesses/businesses.service';
 import { Channel, ChannelType, CommentMode } from './channel.schema';
 import { MetaClient, SendTarget } from './meta.client';
+import { PageToken, PageTokenService } from './page-token.service';
 
 @Injectable()
 export class ChannelsService {
   constructor(
     @InjectModel(Channel.name) private readonly channels: Model<Channel>,
     private readonly meta: MetaClient,
+    private readonly pageTokens: PageTokenService,
     private readonly billing: BillingService,
     private readonly businesses: BusinessesService,
   ) {}
@@ -49,16 +51,18 @@ export class ChannelsService {
     if (!(await this.meta.verify(data.externalId, accessToken))) {
       throw new BadRequestException('Meta did not accept this access token for that ID');
     }
+    const { token, warning }: PageToken = data.type === 'facebook'
+      ? await this.pageTokens.longLived(data.externalId, accessToken) : { token: accessToken };
     try {
-      await this.channels.create({ ...channel, sealedToken: seal(accessToken, currentTenant()) });
+      await this.channels.create({ ...channel, sealedToken: seal(token, currentTenant()) });
     } catch (error: any) {
       if (error.code === 11000) throw new ConflictException('That Page or number is already connected');
       throw error;
     }
-    if (data.type === 'facebook' && !(await this.meta.subscribePage(data.externalId, accessToken))) {
+    if (data.type === 'facebook' && !(await this.meta.subscribePage(data.externalId, token))) {
       return { warning: 'Connected, but Meta did not subscribe the Page. Check that the token has pages_manage_metadata, then disconnect and connect again.' };
     }
-    return {};
+    return warning ? { warning: `Connected. ${warning}` } : {};
   }
 
   async update(id: string, data: { automation?: boolean; commentMode?: CommentMode }) {

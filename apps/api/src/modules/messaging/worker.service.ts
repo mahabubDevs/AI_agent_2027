@@ -7,6 +7,8 @@ import { Message } from '../conversations/conversation.schemas';
 import { MAX_ATTEMPTS, PipelineService } from './pipeline.service';
 
 const STALE_MS = 5 * 60_000;
+/** Longer than a minute, so a per-minute AI limit has passed. */
+const RETRY_LATER_MS = 65_000;
 
 @Injectable()
 export class WorkerService implements OnApplicationBootstrap, OnApplicationShutdown {
@@ -67,7 +69,7 @@ export class WorkerService implements OnApplicationBootstrap, OnApplicationShutd
         const reason = error instanceof Error ? error.message : 'Unknown error';
         this.logger.warn(`message ${job._id} attempt ${job.attempts} failed: ${reason}`);
         if (job.attempts < MAX_ATTEMPTS) {
-          await update({ jobState: 'queued', runAt: new Date(Date.now() + 5000 * 4 ** (job.attempts - 1)) });
+          await update({ jobState: 'queued', runAt: new Date(Date.now() + (job.attempts === 1 ? 5000 : RETRY_LATER_MS)) });
         } else {
           await update({ jobState: 'dead' });
           await this.pipeline.giveUp(job._id, reason);

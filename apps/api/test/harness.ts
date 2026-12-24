@@ -15,7 +15,7 @@ export const sent: { path: string; to: string; text: string }[] = [];
 export const env: Record<string, string> = {};
 export const subscribed: string[] = [];
 /** What the fake Meta says when a connection is checked. */
-export const metaState = { appSecret: '', callback: '', hookFields: [] as string[], pageFields: [] as string[] };
+export const metaState = { appSecret: '', callback: '', hookFields: [] as string[], pageFields: [] as string[], expiresAt: 0 };
 export const ADMIN = { email: 'root@example.com', password: 'a-long-admin-password' };
 
 /** Each business token and each connected Page or number -> its own webhook and secret. */
@@ -51,6 +51,14 @@ function startFake() {
               : [from('9', 'Cash on delivery ache?', [from('8', 'same question'), from('333333', 'Yes')]), from('9', 'nice'), from('333333', 'our own', [from('333333', 'x')])] } }, {}],
             paging: second ? {} : { next: 'https://example.com', cursors: { after: 'next' } },
           });
+        }
+        const query = new URL(url, 'http://x').searchParams;
+        if (url === '/graph/app?fields=id') return reply(200, { id: '777' });
+        if (url.startsWith('/graph/oauth/access_token')) return reply(200, { access_token: `long-${query.get('fb_exchange_token')}` });
+        if (url === '/graph/333333?fields=access_token') return reply(200, { access_token: `page-of-${req.headers.authorization!.slice(7)}` });
+        if (url.startsWith('/graph/debug_token')) {
+          const ok = query.get('input_token') === 'page-of-long-token-333333';
+          return reply(200, { data: { type: ok ? 'PAGE' : 'USER', expires_at: metaState.expiresAt } });
         }
         if (url === '/graph/app?fields=id,name') return reply(200, { id: '777', name: 'Shop app' });
         if (url.startsWith('/graph/777/subscriptions')) {

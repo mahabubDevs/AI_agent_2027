@@ -25,6 +25,8 @@ export class ProviderError extends Error {
 }
 
 function classify({ status, body }: HttpResult): ErrorCode {
+  // Google words a full minute like an empty account; only the former passes by itself.
+  if (status === 429 && /PerMinute/i.test(body) && !/PerDay/i.test(body)) return 'rate_limited';
   if (/insufficient_quota|credit balance|billing/i.test(body)) return 'quota';
   if (status === 401 || status === 403 || /API_KEY_INVALID/.test(body)) return 'invalid_key';
   if (status === 402) return 'quota';
