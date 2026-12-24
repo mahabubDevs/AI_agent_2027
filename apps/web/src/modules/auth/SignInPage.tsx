@@ -58,6 +58,7 @@ export function SignInPage() {
             {mode === 'register' && <>Already have an account? <a href={CONTENT.login.path}>Log in</a></>}
             {admin && <>Business owner? <a href={CONTENT.login.path}>Log in here</a></>}
           </p>
+          <p className={styles.legal}><a href="/privacy-policy">Privacy Policy</a></p>
         </div>
       </div>
     </main>
