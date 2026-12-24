@@ -64,7 +64,9 @@ export function Form({ fields, initial = {}, submit, onSubmit, onChange, clearOn
             </label>
           );
         }
-        const common = { className: styles.input, required: !f.optional, value: values[f.name] ?? '', placeholder: f.placeholder, autoComplete: f.autoComplete, minLength: f.minLength };
+        // Without this, browsers put the saved login into fields such as a Page ID or an API key.
+        const autoComplete = f.autoComplete ?? (f.type === 'password' ? 'new-password' : 'off');
+        const common = { className: styles.input, required: !f.optional, value: values[f.name] ?? '', placeholder: f.placeholder, autoComplete, minLength: f.minLength };
         return (
           <label key={f.name} className={styles.field}>
             {f.label}

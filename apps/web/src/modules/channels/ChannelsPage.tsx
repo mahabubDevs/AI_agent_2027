@@ -23,9 +23,9 @@ export function ChannelsPage() {
         <Form clearOnSave submit="Connect" initial={{ type: 'facebook', commentMode: 'public' }}
           fields={[
             { name: 'type', label: 'Type', type: 'select', options: [{ value: 'facebook', label: 'Facebook Page' }, { value: 'whatsapp', label: 'WhatsApp number' }] },
-            { name: 'externalId', label: 'Page ID or WhatsApp phone number ID' },
-            { name: 'name', label: 'Name' },
-            { name: 'accessToken', label: 'Access token', type: 'password' },
+            { name: 'externalId', label: 'Page ID or WhatsApp phone number ID', placeholder: 'Example: 123456789012345', hint: 'Numbers only. On Facebook: your Page → About → Page transparency → Page ID.' },
+            { name: 'name', label: 'Name', placeholder: 'Example: Lucky Shop', hint: 'Any name you will recognise' },
+            { name: 'accessToken', label: 'Access token', type: 'password', hint: 'The Page access token from your Meta app. Not your login password.' },
             { name: 'commentMode', label: 'Comment replies (Facebook Page only)', type: 'select', options: [
               { value: 'public', label: 'Reply publicly under the comment' },
               { value: 'private', label: 'Reply privately by message' },

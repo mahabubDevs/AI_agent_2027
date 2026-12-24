@@ -10,7 +10,7 @@ import { PastCommentsService } from './past-comments.service';
 
 const connectDto = z.object({
   type: z.enum(['facebook', 'whatsapp']),
-  externalId: z.string().regex(/^\d{5,30}$/, 'Digits only'),
+  externalId: z.string().trim().regex(/^\d{5,30}$/, 'Use the Page ID: numbers only'),
   name: text(120),
   accessToken: text(1000),
   commentMode: z.enum(['off', 'public', 'private']).default('off'),
