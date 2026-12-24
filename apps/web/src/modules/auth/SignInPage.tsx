@@ -10,9 +10,9 @@ const modeOf = (path: string): SignInMode => (path.startsWith('/admin') ? 'admin
 
 function Tabs({ mode }: { mode: SignInMode }) {
   return (
-    <nav className={styles.tabs} aria-label="লগইন বা নতুন অ্যাকাউন্ট">
-      <a href={CONTENT.login.path} aria-current={mode === 'login' ? 'page' : undefined}><LogIn size={16} aria-hidden />লগইন</a>
-      <a href={CONTENT.register.path} aria-current={mode === 'register' ? 'page' : undefined}><UserPlus size={16} aria-hidden />নতুন অ্যাকাউন্ট</a>
+    <nav className={styles.tabs} aria-label="Log in or create an account">
+      <a href={CONTENT.login.path} aria-current={mode === 'login' ? 'page' : undefined}><LogIn size={16} aria-hidden />Log in</a>
+      <a href={CONTENT.register.path} aria-current={mode === 'register' ? 'page' : undefined}><UserPlus size={16} aria-hidden />New account</a>
     </nav>
   );
 }
@@ -24,13 +24,13 @@ export function SignInPage() {
   const content = CONTENT[mode];
   const Icon = admin ? ShieldCheck : Store;
   return (
-    <main lang="bn" className={`${styles.screen} ${admin ? styles.admin : ''}`}>
+    <main className={`${styles.screen} ${admin ? styles.admin : ''}`}>
       <section className={styles.intro}>
         <h2>{content.introTitle}</h2>
         <ol>
           {content.points.map((point, i) => (
             <li key={point}>
-              {mode === 'register' ? <b className={styles.step}>{(i + 1).toLocaleString('bn-BD')}</b> : <CircleCheck size={18} aria-hidden />}
+              {mode === 'register' ? <b className={styles.step}>{i + 1}</b> : <CircleCheck size={18} aria-hidden />}
               {point}
             </li>
           ))}
@@ -38,7 +38,7 @@ export function SignInPage() {
       </section>
       <div className={styles.side}>
         <div className={styles.box}>
-          <span className={styles.badge}><Icon size={15} aria-hidden />{admin ? 'প্ল্যাটফর্মের মালিক' : 'ব্যবসার মালিক'}</span>
+          <span className={styles.badge}><Icon size={15} aria-hidden />{admin ? 'Platform owner' : 'Business owner'}</span>
           {!admin && <Tabs mode={mode} />}
           <div>
             <h1>{content.title}</h1>
@@ -51,12 +51,12 @@ export function SignInPage() {
               } catch (e) {
                 throw new Error(explain((e as Error).message));
               }
-              return 'লগইন হচ্ছে…';
+              return 'Logging in…';
             }} />
           <p className={styles.other}>
-            {mode === 'login' && <>প্রথমবার এসেছেন? <a href={CONTENT.register.path}>নতুন অ্যাকাউন্ট খুলুন</a></>}
-            {mode === 'register' && <>আগে অ্যাকাউন্ট আছে? <a href={CONTENT.login.path}>লগইন করুন</a></>}
-            {admin && <>ব্যবসার মালিক? <a href={CONTENT.login.path}>এখানে লগইন করুন</a></>}
+            {mode === 'login' && <>First time here? <a href={CONTENT.register.path}>Create a new account</a></>}
+            {mode === 'register' && <>Already have an account? <a href={CONTENT.login.path}>Log in</a></>}
+            {admin && <>Business owner? <a href={CONTENT.login.path}>Log in here</a></>}
           </p>
         </div>
       </div>

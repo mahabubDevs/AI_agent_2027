@@ -79,7 +79,7 @@ export function Form({ fields, initial = {}, submit, onSubmit, onChange, clearOn
               <span className={styles.control}>
                 <input type={f.reveal && shown ? 'text' : (f.type ?? 'text')} step="any" {...common} onChange={(e) => set(e.target.value)} />
                 {f.reveal && (
-                  <button type="button" className={styles.reveal} aria-pressed={shown} aria-label="পাসওয়ার্ড দেখুন" onClick={() => setShown(!shown)}>
+                  <button type="button" className={styles.reveal} aria-pressed={shown} aria-label="Show password" onClick={() => setShown(!shown)}>
                     {shown ? <EyeOff size={18} aria-hidden /> : <Eye size={18} aria-hidden />}
                   </button>
                 )}
