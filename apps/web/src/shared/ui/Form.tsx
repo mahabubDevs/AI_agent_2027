@@ -1,3 +1,4 @@
+import { Eye, EyeOff } from 'lucide-react';
 import { FormEvent, ReactNode, useState } from 'react';
 import { Button } from './Button';
 import styles from './ui.module.css';
@@ -8,6 +9,12 @@ export interface Field {
   type?: 'text' | 'email' | 'password' | 'number' | 'textarea' | 'checkbox' | 'select';
   options?: { value: string; label: string }[];
   optional?: boolean;
+  hint?: string;
+  placeholder?: string;
+  autoComplete?: string;
+  minLength?: number;
+  /** Adds a button that shows a typed password. */
+  reveal?: boolean;
 }
 export type Values = Record<string, any>;
 
@@ -26,6 +33,7 @@ export function Form({ fields, initial = {}, submit, onSubmit, onChange, clearOn
   const [values, setValues] = useState<Values>(initial);
   const [note, setNote] = useState({ text: '', bad: false });
   const [busy, setBusy] = useState(false);
+  const [shown, setShown] = useState(false);
 
   async function send(event: FormEvent) {
     event.preventDefault();
@@ -56,20 +64,28 @@ export function Form({ fields, initial = {}, submit, onSubmit, onChange, clearOn
             </label>
           );
         }
-        const common = { className: styles.input, required: !f.optional, value: values[f.name] ?? '' };
+        const common = { className: styles.input, required: !f.optional, value: values[f.name] ?? '', placeholder: f.placeholder, autoComplete: f.autoComplete, minLength: f.minLength };
         return (
           <label key={f.name} className={styles.field}>
             {f.label}
             {f.type === 'textarea' ? (
               <textarea rows={4} {...common} onChange={(e) => set(e.target.value)} />
             ) : f.type === 'select' ? (
-              <select {...common} onChange={(e) => set(e.target.value)}>
+              <select className={common.className} required={common.required} value={common.value} onChange={(e) => set(e.target.value)}>
                 <option value="" disabled>Choose…</option>
                 {f.options?.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
               </select>
             ) : (
-              <input type={f.type ?? 'text'} step="any" {...common} onChange={(e) => set(e.target.value)} />
+              <span className={styles.control}>
+                <input type={f.reveal && shown ? 'text' : (f.type ?? 'text')} step="any" {...common} onChange={(e) => set(e.target.value)} />
+                {f.reveal && (
+                  <button type="button" className={styles.reveal} aria-pressed={shown} aria-label="পাসওয়ার্ড দেখুন" onClick={() => setShown(!shown)}>
+                    {shown ? <EyeOff size={18} aria-hidden /> : <Eye size={18} aria-hidden />}
+                  </button>
+                )}
+              </span>
             )}
+            {f.hint && <small className={styles.hint}>{f.hint}</small>}
           </label>
         );
       })}
