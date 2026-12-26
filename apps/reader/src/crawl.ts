@@ -76,6 +76,7 @@ export async function crawl(address: string, maxPages: number): Promise<ReadPage
       return route.continue();
     });
     const first = await readPage(context, address).catch((error: Error) => {
+      if (!(error instanceof ReadError)) console.error(`${address}: ${error.message.split('\n')[0]}`);
       throw error instanceof ReadError ? error : new ReadError('The website could not be opened. Check the address.');
     });
     const start = new URL(first.address); // after redirects

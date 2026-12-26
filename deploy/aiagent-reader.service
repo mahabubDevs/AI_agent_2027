@@ -11,6 +11,7 @@ WorkingDirectory=/opt/aiagent/app/apps/reader
 Environment=READER_LISTEN=/run/aiagent-reader/reader.sock
 Environment=PLAYWRIGHT_BROWSERS_PATH=/opt/aiagent/browsers
 Environment=LD_LIBRARY_PATH=/opt/aiagent/browser-libs/usr/lib/x86_64-linux-gnu
+Environment=FONTCONFIG_FILE=/opt/aiagent/app/deploy/reader-fonts.conf
 Environment=HOME=/tmp
 ExecStart=/usr/bin/node src/main.ts
 Restart=always
