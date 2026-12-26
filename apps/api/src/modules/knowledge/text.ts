@@ -4,18 +4,26 @@ export const words = (text: string): string[] => text.normalize('NFC').toLowerCa
 /** Forms of address and politeness, which do not change what is being asked. */
 const FILLER = new Set(['vai', 'vaiya', 'bhai', 'bhaiya', 'apu', 'sir', 'madam', 'please', 'plz', 'pls', 'ভাই', 'ভাইয়া', 'আপু', 'স্যার', 'প্লিজ'].map((w) => w.normalize('NFC')));
 
+/** Words that people spell in several ways. */
+const SPELLINGS = new Map(Object.entries({
+  coupon: 'cupon kupon copon coupn', koto: 'kto kot koto', dam: 'daam', taka: 'tk tka', kivabe: 'kibhabe kivave kemne kmne',
+  ache: 'ase ace achhe', kobe: 'kobey', kothay: 'kothai', hobe: 'hbe', korbo: 'krbo', apnader: 'apneder', delivery: 'delivary', কত: 'কতো',
+}).flatMap(([usual, others]) => others.split(' ').map((w): [string, string] => [w.normalize('NFC'), usual.normalize('NFC')])));
+
+const spelled = (text: string) => words(text).map((w) => SPELLINGS.get(w) ?? w);
+
 /** Two questions with the same key are the same question. */
-export const questionKey = (text: string): string => words(text).filter((w) => !FILLER.has(w)).join(' ');
+export const questionKey = (text: string): string => spelled(text).filter((w) => !FILLER.has(w)).join(' ');
 
 export interface FaqRule { question: string; answer: string; keywords: string[] }
 
 /** A rule fires only on the same question, or when every word of one keyword phrase is present. */
 export function matchFaq<T extends FaqRule>(text: string, faqs: T[]): T | undefined {
   const asked = questionKey(text);
-  const present = new Set(words(text));
+  const present = new Set(spelled(text));
   return (
     faqs.find((f) => asked && questionKey(f.question) === asked) ??
-    faqs.find((f) => f.keywords.some((k) => words(k).length > 0 && words(k).every((w) => present.has(w))))
+    faqs.find((f) => f.keywords.some((k) => words(k).length > 0 && spelled(k).every((w) => present.has(w))))
   );
 }
 

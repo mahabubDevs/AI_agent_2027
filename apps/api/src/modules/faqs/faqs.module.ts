@@ -9,6 +9,6 @@ import { FaqsService } from './faqs.service';
   imports: [BusinessesModule, MongooseModule.forFeature([{ name: Faq.name, schema: FaqSchema }])],
   controllers: [FaqsController],
   providers: [FaqsService],
-  exports: [MongooseModule],
+  exports: [FaqsService, MongooseModule],
 })
 export class FaqsModule {}

@@ -32,6 +32,12 @@ export class FaqsService extends TenantCrud<Faq> {
     return { added: fresh.length, skipped: items.length - fresh.length };
   }
 
+  /** Keeps an answer the AI already gave. It adds nothing new, so other learned answers stay valid. */
+  async learn(faq: Pick<Faq, 'question' | 'answer'>) {
+    if ((await this.model.countDocuments()) >= MAX_FAQS) throw new BadRequestException(`At most ${MAX_FAQS} FAQs can be kept`);
+    await this.model.create({ ...faq, keywords: [] });
+  }
+
   protected changed() {
     return this.businesses.knowledgeChanged();
   }

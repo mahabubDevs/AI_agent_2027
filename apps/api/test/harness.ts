@@ -38,7 +38,9 @@ function startFake() {
           if (key.startsWith('bad')) return reply(401, { error: { message: `Incorrect API key ${key}` } });
           aiCalls.push({ path: url, key, system: body.messages[0].content });
           const asked: string = body.messages.at(-1).content;
-          const content = asked.includes('unknown') ? '[[HANDOVER]]' : `answer ${aiCalls.length} [[INTENT:price]]`;
+          if (asked.includes('overload')) return reply(429, { error: { message: 'insufficient_quota' } });
+          const tags = /co?upon/.test(asked) ? '[[INTENT:price]] [[REUSE:yes]]' : asked.includes('my order') ? '[[INTENT:order]] [[REUSE:no]]' : '[[INTENT:price]]';
+          const content = asked.includes('unknown') ? '[[HANDOVER]]' : `answer ${aiCalls.length} ${tags}`;
           return reply(200, { choices: [{ finish_reason: 'stop', message: { content } }], usage: { prompt_tokens: 1000, completion_tokens: 100 } });
         }
         const lookup = url.match(/^\/graph\/(\d+)\?fields=id$/);

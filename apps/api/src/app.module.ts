@@ -8,6 +8,7 @@ import { AdminModule } from './modules/admin/admin.module';
 import { AiModule } from './modules/ai/ai.module';
 import { AlertsModule } from './modules/alerts/alerts.module';
 import { AnalyticsModule } from './modules/analytics/analytics.module';
+import { AnnouncementsModule } from './modules/announcements/announcements.module';
 import { AuditModule } from './modules/audit/audit.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { BillingModule } from './modules/billing/billing.module';
@@ -29,7 +30,7 @@ import { StaffModule } from './modules/staff/staff.module';
     DatabaseModule,
     ThrottlerModule.forRoot([{ ttl: 60_000, limit: 100 }]),
     AuthModule, StaffModule, BusinessesModule, BillingModule, AuditModule, AlertsModule,
-    AiModule, ChannelsModule, ProductsModule, FaqsModule, DocumentsModule,
+    AiModule, ChannelsModule, ProductsModule, FaqsModule, DocumentsModule, AnnouncementsModule,
     ConversationsModule, MessagingModule, MetaAppModule, PlatformAppModule, FacebookLoginModule,
     AnalyticsModule, AdminModule, AccessModule, HealthModule,
   ],

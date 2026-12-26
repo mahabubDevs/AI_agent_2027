@@ -301,6 +301,93 @@ test('automatic replies can be switched off everywhere or per channel, and typin
   assert.equal((await api('GET', '/channels', { token })).body[0].lastCommentMode, 'private');
 });
 
+test('the AI knows running offers and company updates, and forgets an offer that ended', async () => {
+  const { token } = beta;
+  const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
+  const add = (kind: string, title: string, startsOn: string | null, endsOn: string | null) =>
+    api('POST', `/announcements/${kind}`, { token, body: { title, details: 'details', startsOn, endsOn } });
+  assert.equal((await add('offers', 'Running deal', day(-2), day(2))).status, 201);
+  await add('offers', 'Ended deal', null, day(-2));
+  await add('offers', 'Future deal', day(2), null);
+  await add('updates', 'New office', null, null);
+  assert.equal((await add('offers', 'Backwards', day(2), day(-2))).status, 400);
+  assert.equal((await add('other', 'x', null, null)).status, 400);
+  const count = replies();
+  await whatsapp('222222', 'anything new', { from: '8801722222201' });
+  await nextReply(count);
+  const { system } = aiCalls.at(-1)!;
+  assert.ok(system.includes('Running deal') && system.includes('New office'));
+  assert.ok(!/Ended deal|Future deal/.test(system));
+
+  const [offer] = (await api('GET', '/announcements/offers', { token })).body.filter((o: any) => o.title === 'Running deal');
+  assert.equal((await api('DELETE', `/announcements/offers/${offer._id}`, { token: alpha.token })).status, 404);
+  assert.equal((await api('DELETE', `/announcements/updates/${offer._id}`, { token })).status, 404);
+  assert.deepEqual((await api('GET', '/announcements/offers', { token: alpha.token })).body, []);
+});
+
+test('the system learns answers from the AI, for that business only', async () => {
+  const { token } = beta;
+  const from = '8801722222202';
+  const ask = async (text: string) => {
+    const count = replies();
+    await whatsapp('222222', text, { from });
+    return (await nextReply(count)).text;
+  };
+  const learned = async (t = token) => (await api('GET', '/learned-answers', { token: t })).body as any[];
+  await ask('first something else');
+  const price = await ask('vai cupon koto tk');
+  const calls = aiCalls.length;
+  assert.equal(await ask('coupon koto taka?'), price, 'other spelling, in the middle of a conversation');
+  assert.equal(aiCalls.length, calls, 'without the AI');
+  await ask('where is my order');
+  await ask('where is my order');
+  assert.equal(aiCalls.length, calls + 2, 'a personal answer is never reused');
+  assert.ok(!(await learned()).some((l) => l.question.includes('my order')));
+
+  const row = (await learned()).find((l) => l.answer === price)!;
+  assert.equal(row.reused, 1);
+  assert.ok(!(await learned(alpha.token)).some((l) => l.answer === price));
+  const approve = (t: string) => api('POST', `/learned-answers/${row._id}/approve`, { token: t, body: { question: row.question, answer: 'Coupon 15 taka.' } });
+  assert.equal((await approve(alpha.token)).status, 404);
+  const other = await ask('coupon kothay pabo');
+  assert.equal((await approve(token)).status, 204);
+  assert.equal(await ask('coupon kothay pabo'), other, 'approving one keeps the others');
+  await api('POST', '/products', { token, body: { name: 'changed', price: 1 } });
+  assert.equal(await ask('coupon koto taka'), 'Coupon 15 taka.', 'an approved answer survives changes');
+  const old = (await learned()).find((l) => l.answer === other)!;
+  assert.equal(old.outdated, true);
+  assert.equal((await api('POST', `/learned-answers/${old._id}/block`, { token })).status, 204);
+  assert.notEqual(await ask('coupon kothay pabo'), other);
+  assert.notEqual(await ask('coupon kothay pabo'), other);
+  assert.ok(!(await learned()).some((l) => l.question === 'coupon kothay pabo'), 'a blocked question is not learned again');
+});
+
+test('after a technical AI failure the next message is tried again, but not while a person is replying', async () => {
+  const { token } = beta;
+  const from = '8801722222203';
+  const mine = async () => (await inbox(beta)).find((c) => c.contact === from)!;
+  let count = replies();
+  await whatsapp('222222', 'overload one', { from });
+  await nextReply(count);
+  assert.equal((await mine()).mode, 'human');
+  count = replies();
+  await whatsapp('222222', 'overload two', { from });
+  await pause();
+  assert.equal(replies(), count, 'the customer is told only once');
+  await whatsapp('222222', 'normal question', { from });
+  assert.match((await nextReply(count)).text, /^answer/);
+  assert.equal((await mine()).mode, 'ai');
+
+  await whatsapp('222222', 'overload three', { from });
+  await until(async () => (await mine()).mode === 'human', 'handover');
+  assert.ok((await api('POST', `/conversations/${(await mine())._id}/reply`, { token, body: { text: 'I am here' } })).status < 300);
+  count = replies();
+  await whatsapp('222222', 'another question', { from });
+  await pause();
+  assert.equal(replies(), count);
+  for (const alert of (await overview(beta)).alerts) await api('POST', `/alerts/${alert._id}/resolve`, { token });
+});
+
 test('an invalid key hands over and alerts, without echoing the key', async () => {
   await api('PUT', '/ai-settings', { token: beta.token, body: { ...beta.settings, apiKey: 'bad-key-SECRET' } });
   await whatsapp('222222', 'price?', { from: '8801700000004' });

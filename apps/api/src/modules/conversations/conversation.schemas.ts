@@ -25,6 +25,8 @@ export class Conversation {
   @Prop({ required: true }) threadId: string;
   @Prop({ type: String, default: 'ai' }) mode: 'ai' | 'human';
   @Prop(NULLABLE_STRING) handoverReason: string | null;
+  /** Waiting only for something technical, so the AI tries again with the customer's next message. */
+  @Prop({ default: false }) autoResume: boolean;
   @Prop({ required: true }) lastInboundAt: Date;
 }
 export const ConversationSchema = SchemaFactory.createForClass(Conversation);

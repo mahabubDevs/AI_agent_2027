@@ -2,7 +2,7 @@
 import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
-import { DAY, dayKey } from '../../common/time';
+import { DAY, dayKey, HOUR } from '../../common/time';
 import { ProviderError } from '../ai/ai.adapter';
 import { AiService, DailyLimitReached, NotAllowedByPlan } from '../ai/ai.service';
 import { ChatMessage } from '../ai/providers/provider.types';
@@ -17,6 +17,7 @@ import { Contact, Conversation, Intent, Message, Source } from '../conversations
 import { sendTarget } from '../conversations/conversations.service';
 import { windowOpen } from '../conversations/windows';
 import { KnowledgeService } from '../knowledge/knowledge.service';
+import { LearnedService } from '../knowledge/learned.service';
 import { languageOf } from '../knowledge/language';
 import { words } from '../knowledge/text';
 import { handoverText } from './handover-text';
@@ -25,7 +26,6 @@ import { ReplyEngine } from './reply-engine';
 
 export const MAX_ATTEMPTS = 3;
 const WINDOW_CLOSED = 'The reply window has closed';
-/** Conversations waiting for this reason go back to the AI with the first message after it is switched on. */
 const SWITCHED_OFF = 'Auto reply is off';
 const HUMAN_WORDS = ['human', 'agent', 'মানুষ', 'manush'];
 const asksForHuman = (text: string) => words(text).length <= 6 && words(text).some((w) => HUMAN_WORDS.includes(w));
@@ -37,6 +37,8 @@ interface Context {
   channel: Doc<Channel>;
   contact: Doc<Contact>;
   tenant: Doc<Tenant>;
+  /** The customer was already told that a person will reply. */
+  told?: boolean;
 }
 
 const switchedOn = (via: Message['via'], channel: Channel, tenant: Tenant) =>
@@ -52,6 +54,7 @@ export class PipelineService {
     private readonly channels: ChannelsService,
     private readonly billing: BillingService,
     private readonly knowledge: KnowledgeService,
+    private readonly learned: LearnedService,
     private readonly ai: AiService,
     private readonly alerts: AlertsService,
     private readonly engine: ReplyEngine,
@@ -73,10 +76,7 @@ export class PipelineService {
     const ctx = await this.context(messageId);
     if (!ctx) return;
     if (!switchedOn(ctx.message.via, ctx.channel, ctx.tenant)) return this.leaveForPerson(ctx);
-    if (ctx.conversation.mode === 'human' && ctx.conversation.handoverReason === SWITCHED_OFF) {
-      await this.conversations.updateOne({ _id: ctx.conversation._id }, { $set: { mode: 'ai', handoverReason: null } });
-      ctx.conversation.mode = 'ai';
-    }
+    await this.resume(ctx);
     // A retry sends the stored answer and does not call the AI again.
     if (await this.messages.exists({ replyTo: ctx.message._id })) return this.deliver(ctx);
     if (ctx.conversation.mode === 'human') return;
@@ -88,14 +88,12 @@ export class PipelineService {
     const rule = await this.knowledge.findRule(body);
     const useRule = () => this.answer(ctx, 'faq', rule!.answer, guessIntent(body));
     if (rule?.fits) return useRule();
-    // A cached answer is only safe for a question that does not lean on earlier messages.
+    // A question may lean on earlier messages. Then a learned answer is only used if the AI said it stands alone.
     const standalone = !(await this.messages.exists({
       conversationId: ctx.conversation._id, _id: { $ne: ctx.message._id }, createdAt: { $gte: new Date(Date.now() - DAY) },
     }));
-    if (standalone) {
-      const hit = await this.knowledge.cached(body, ctx.tenant.knowledgeVersion);
-      if (hit) return this.answer(ctx, 'cache', hit.answer, hit.intent as Intent);
-    }
+    const hit = await this.learned.find(body, !standalone);
+    if (hit) return this.answer(ctx, 'cache', hit.answer, hit.intent as Intent);
     try {
       // An answer in the wrong language is still better than none when the AI is not set up.
       if (rule && !(await this.ai.load())) return await useRule();
@@ -134,7 +132,9 @@ export class PipelineService {
       await this.messages.updateOne({ _id: ctx.message._id }, { $set: { intent: result.intent } });
       return this.handOver(ctx, 'The AI could not answer from the business knowledge');
     }
-    if (standalone) await this.knowledge.remember(ctx.message.body, ctx.tenant.knowledgeVersion, result.text, result.intent);
+    if (result.reusable ?? standalone) {
+      await this.learned.remember(ctx.message.body, { answer: result.text, intent: result.intent, standsAlone: !!result.reusable });
+    }
     await this.answer(ctx, 'ai', result.text, result.intent);
   }
 
@@ -159,8 +159,20 @@ export class PipelineService {
     }
   }
 
+  /** After a technical stop the AI tries again, unless a person has just been talking to this customer. */
+  private async resume(ctx: Context) {
+    const { _id, mode, autoResume, handoverReason } = ctx.conversation;
+    if (mode !== 'human' || !autoResume) return;
+    const recently = new Date(Date.now() - HOUR);
+    if (await this.messages.exists({ conversationId: _id, source: 'human', createdAt: { $gte: recently } })) return;
+    await this.conversations.updateOne({ _id }, { $set: { mode: 'ai', handoverReason: null, autoResume: false } });
+    ctx.conversation.mode = 'ai';
+    ctx.told = handoverReason !== SWITCHED_OFF;
+  }
+
   private async markHuman(ctx: Context, reason: string, alert?: string) {
-    await this.conversations.updateOne({ _id: ctx.conversation._id }, { $set: { mode: 'human', handoverReason: reason } });
+    const autoResume = reason === SWITCHED_OFF || !!alert?.startsWith('ai_');
+    await this.conversations.updateOne({ _id: ctx.conversation._id }, { $set: { mode: 'human', handoverReason: reason, autoResume } });
     await this.messages.updateOne({ _id: ctx.message._id }, { $set: { handover: true } });
     if (alert) await this.alerts.raise(alert, reason);
   }
@@ -176,6 +188,7 @@ export class PipelineService {
     await this.markHuman(ctx, reason, alert);
     // Nothing is posted under a public comment for a handover.
     if (ctx.message.via === 'comment' || !windowOpen(ctx.message.via, ctx.conversation.lastInboundAt)) return;
+    if (ctx.told && alert) return; // the same technical stop again: do not repeat the message
     await this.storeReply(ctx, 'system', handoverText(ctx.tenant.handoverMessage, languageOf(ctx.message.body)));
     await this.deliver(ctx);
   }

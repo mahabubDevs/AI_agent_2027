@@ -8,6 +8,7 @@ import { routes as adminPlans } from '../modules/admin-plans';
 import { routes as adminPricing } from '../modules/admin-pricing';
 import { routes as aiSettings } from '../modules/ai-settings';
 import { routes as analytics } from '../modules/analytics';
+import { routes as announcements } from '../modules/announcements';
 import { routes as autoReply } from '../modules/auto-reply';
 import { routes as billing } from '../modules/billing';
 import { routes as channels } from '../modules/channels';
@@ -15,12 +16,13 @@ import { routes as documents } from '../modules/documents';
 import { routes as faqs } from '../modules/faqs';
 import { routes as history } from '../modules/history';
 import { routes as inbox } from '../modules/inbox';
+import { routes as learned } from '../modules/learned';
 import { routes as overview } from '../modules/overview';
 import { routes as products } from '../modules/products';
 import { routes as settings } from '../modules/settings';
 import { routes as staff } from '../modules/staff';
 
 export const allRoutes = [
-  overview, inbox, history, analytics, products, faqs, documents, channels, autoReply, aiSettings, billing, staff, access, settings,
+  overview, inbox, history, analytics, products, announcements, faqs, learned, documents, channels, autoReply, aiSettings, billing, staff, access, settings,
   adminDashboard, adminBusinesses, adminPlans, adminPricing, adminMetaApp, adminAccess,
 ].flat();

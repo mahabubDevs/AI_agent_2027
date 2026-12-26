@@ -11,7 +11,7 @@ import { FacebookLoginService } from './facebook-login.service';
 
 const COOKIE = 'fb_login';
 const PATH = '/api/facebook';
-const connectDto = z.object({ pageId: z.string().regex(/^\d{5,30}$/), commentMode: z.enum(['off', 'public', 'private']).default('public') });
+const connectDto = z.object({ pageId: z.string().regex(/^\d{5,30}$/), commentMode: z.enum(['off', 'public', 'private']).optional() });
 
 @Controller('facebook')
 export class FacebookLoginController {

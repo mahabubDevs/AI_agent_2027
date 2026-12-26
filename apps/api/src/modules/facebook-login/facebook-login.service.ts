@@ -111,7 +111,7 @@ export class FacebookLoginService {
     return { error, pages: pages.map(({ id: pageId, name }) => ({ id: pageId, name })) };
   }
 
-  async connect(id: string, pageId: string, commentMode: CommentMode) {
+  async connect(id: string, pageId: string, commentMode?: CommentMode) {
     const page = (await this.open(id)).pages.find((p) => p.id === pageId);
     if (!page) throw new NotFoundException('That Page was not shared with us');
     return this.channels.connectFromLogin({ externalId: page.id, name: page.name.slice(0, 120), commentMode }, page.token);

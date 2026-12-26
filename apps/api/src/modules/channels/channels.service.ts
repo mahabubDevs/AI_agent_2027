@@ -10,7 +10,7 @@ import { Channel, ChannelType, CommentMode } from './channel.schema';
 import { MetaClient, SendTarget } from './meta.client';
 import { PageToken, PageTokenService } from './page-token.service';
 
-type NewChannel = Pick<Channel, 'type' | 'externalId' | 'name' | 'commentMode'>;
+type NewChannel = Pick<Channel, 'type' | 'externalId' | 'name'> & { commentMode?: CommentMode };
 
 @Injectable()
 export class ChannelsService {
@@ -61,7 +61,8 @@ export class ChannelsService {
 
   /** Connecting a Page the business already has replaces its token and keeps its history. */
   private async store(channel: NewChannel, token: string, viaPlatform: boolean, warning?: string) {
-    const data = { ...channel, viaPlatform, sealedToken: seal(token, currentTenant()) };
+    const { commentMode, ...rest } = channel;
+    const data = { ...rest, ...(commentMode && { commentMode }), viaPlatform, sealedToken: seal(token, currentTenant()) };
     const { type, externalId } = channel;
     const replaced = await this.channels.updateOne({ type, externalId, active: true }, { $set: data });
     if (!replaced.matchedCount) {
@@ -70,7 +71,7 @@ export class ChannelsService {
         throw new BadRequestException(`Your plan allows ${plan.maxChannels} channel(s)`);
       }
       try {
-        await this.channels.create(data);
+        await this.channels.create({ commentMode: 'public', ...data });
       } catch (error: any) {
         if (error.code === 11000) throw new ConflictException('That Page or number is already connected to another account');
         throw error;

@@ -66,7 +66,7 @@ export class ConversationsService {
 
   async setMode(id: string, mode: 'ai' | 'human') {
     const result = await this.conversations.updateOne(
-      { _id: id }, { $set: { mode, handoverReason: mode === 'human' ? 'Taken over by staff' : null } });
+      { _id: id }, { $set: { mode, handoverReason: mode === 'human' ? 'Taken over by staff' : null, autoResume: false } });
     if (!result.matchedCount) throw new NotFoundException();
   }
 

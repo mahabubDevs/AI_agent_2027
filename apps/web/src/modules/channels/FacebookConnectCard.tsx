@@ -3,7 +3,6 @@ import { useSearchParams } from 'react-router-dom';
 import { useQuery } from '../../shared/api/useQuery';
 import { Button, Card, Form, Muted, Status } from '../../shared/ui';
 import { channelsApi } from './api';
-import { COMMENT_MODES } from './commentModes';
 import styles from './meta.module.css';
 import type { LoginChoices } from './types';
 
@@ -12,15 +11,14 @@ function ChoosePage({ loginId, onDone, onClose }: { loginId: string; onDone: () 
   if (!data) return <Status error={error} />;
   if (data.error) return <><p role="alert">{data.error}</p><Button onClick={onClose}>Close</Button></>;
   return (
-    <Form submit="Connect this Page" initial={{ pageId: data.pages[0].id, commentMode: 'public' }}
+    <Form submit="Connect this Page" initial={{ pageId: data.pages[0].id }}
       fields={[
         { name: 'pageId', label: 'Your Page', type: 'select', options: data.pages.map((p) => ({ value: p.id, label: p.name })) },
-        { name: 'commentMode', label: 'Comment replies', type: 'select', options: COMMENT_MODES },
       ]}
       onSubmit={async (values) => {
         const { warning } = await channelsApi.connectFromLogin(loginId, values);
         onDone();
-        return warning ?? 'Connected. Customers will now get automatic replies.';
+        return warning ?? 'Connected. Messages are answered in the inbox and comments under the post. Change this on the Auto reply page.';
       }} />
   );
 }

@@ -6,7 +6,7 @@ import styles from './ui.module.css';
 export interface Field {
   name: string;
   label: string;
-  type?: 'text' | 'email' | 'password' | 'number' | 'textarea' | 'checkbox' | 'select';
+  type?: 'text' | 'email' | 'password' | 'number' | 'date' | 'textarea' | 'checkbox' | 'select';
   options?: { value: string; label: string }[];
   optional?: boolean;
   hint?: string;
