@@ -14,6 +14,8 @@ export const aiCalls: { path: string; key: string; system: string }[] = [];
 export const sent: { path: string; to: string; text: string }[] = [];
 export const typing: string[] = [];
 export const env: Record<string, string> = {};
+/** What the fake website reader finds, per address. A string is a refusal. */
+export const sites = new Map<string, { url: string; title: string; text: string }[] | string>();
 export const subscribed: string[] = [];
 /** What the fake Meta says when a connection is checked. */
 export const metaState = { appSecret: '', callback: '', hookFields: [] as string[], pageFields: [] as string[], expiresAt: 0 };
@@ -40,9 +42,21 @@ function startFake() {
           const asked: string = body.messages.at(-1).content;
           if (asked.includes('overload')) return reply(429, { error: { message: 'insufficient_quota' } });
           const tags = /co?upon/.test(asked) ? '[[INTENT:price]] [[REUSE:yes]]' : asked.includes('my order') ? '[[INTENT:order]] [[REUSE:no]]' : '[[INTENT:price]]';
-          const content = asked.includes('unknown') ? '[[HANDOVER]]' : `answer ${aiCalls.length} ${tags}`;
+          const system: string = body.messages[0].content;
+          const content = asked.includes('unknown')
+            ? system.includes('<website_text>') ? `web answer ${aiCalls.length} [[REUSE:yes]]` : system.includes('words to search') ? `[[HANDOVER]] ${asked.includes('showroom') ? 'address' : 'guarantee'}` : '[[HANDOVER]]'
+            : `answer ${aiCalls.length} ${tags}`;
           return reply(200, { choices: [{ finish_reason: 'stop', message: { content } }], usage: { prompt_tokens: 1000, completion_tokens: 100 } });
         }
+        if (url === '/read') {
+          const found = sites.get(body.url) ?? 'The website could not be opened. Check the address.';
+          return typeof found === 'string' ? reply(422, { error: found }) : reply(200, { pages: found });
+        }
+        if (url.startsWith('/graph/333333/posts?')) {
+          const post = (message: string, days: number) => ({ message, created_time: new Date(Date.now() - days * 86_400_000).toISOString(), permalink_url: 'https://www.facebook.com/p' });
+          return reply(200, { data: [post('Our showroom moved to Mirpur', 2), post('Ancient showroom news', 90), { created_time: new Date().toISOString() }] });
+        }
+        if (url.startsWith('/graph/333333?fields=about')) return reply(200, { id: '333333', phone: '01700000000', hours: { mon_1_open: '09:00' } });
         const lookup = url.match(/^\/graph\/(\d+)\?fields=id$/);
         if (lookup) return reply(req.headers.authorization === `Bearer token-${lookup[1]}` ? 200 : 400, { id: lookup[1] });
         if (url.startsWith('/graph/333333/feed?')) {
@@ -203,6 +217,7 @@ export async function start() {
     PORT: String(port),
     MONGODB_URL: testDbUrl,
     META_GRAPH_URL: `http://127.0.0.1:${(fake.address() as { port: number }).port}/graph`,
+    READER_URL: `http://127.0.0.1:${(fake.address() as { port: number }).port}`,
     ALLOW_PRIVATE_PROVIDER_URLS: 'true',
     PUBLIC_URL: `http://127.0.0.1:${port}`,
     ADMIN_EMAIL: ADMIN.email,

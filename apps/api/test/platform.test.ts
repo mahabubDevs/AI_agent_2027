@@ -1,6 +1,6 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ADMIN, aiCalls, api, business, comment, connect, deliver, hookOf, metaState, mongoose, origin, pause, sent, start, stop, subscribed, typing, until, whatsapp } from './harness.ts';
+import { ADMIN, aiCalls, api, business, comment, connect, deliver, hookOf, metaState, mongoose, origin, pause, sent, sites, start, stop, subscribed, typing, until, whatsapp } from './harness.ts';
 
 type Business = Awaited<ReturnType<typeof business>>;
 let alpha: Business, beta: Business, admin: string;
@@ -360,6 +360,84 @@ test('the system learns answers from the AI, for that business only', async () =
   assert.notEqual(await ask('coupon kothay pabo'), other);
   assert.notEqual(await ask('coupon kothay pabo'), other);
   assert.ok(!(await learned()).some((l) => l.question === 'coupon kothay pabo'), 'a blocked question is not learned again');
+});
+
+test('website and Page text is used only when nothing else has the answer', async () => {
+  const { token } = alpha;
+  const address = 'https://shop.example.com/';
+  sites.set(address, [
+    { url: address, title: 'Home', text: 'Welcome to our shop' },
+    { url: `${address}guarantee`, title: 'Guarantee', text: 'Every blender has a guarantee of 18 months' },
+  ]);
+  const list = async (t = token) => (await api('GET', '/web-sources', { token: t })).body as any[];
+  const add = (text: string) => api('POST', '/web-sources/website', { token, body: { address: text } });
+  for (const wrong of ['not an address', 'ftp://shop.example.com', 'https://www.facebook.com/shop']) assert.equal((await add(wrong)).status, 400, wrong);
+  assert.equal((await add('shop.example.com')).status, 201);
+  assert.equal((await add(address)).status, 409);
+  await until(async () => (await list())[0].status === 'ready', 'the website to be read');
+  assert.deepEqual((await list())[0].pages.map((p: any) => p.title), ['Home', 'Guarantee']);
+  assert.deepEqual(await list(beta.token), []);
+  assert.equal((await api('DELETE', `/web-sources/${(await list())[0]._id}`, { token: beta.token })).status, 404);
+
+  const ask = async (text: string, from: string) => {
+    const [count, calls] = [replies(), aiCalls.length];
+    await whatsapp('111111', text, { from });
+    const { text: answer } = await nextReply(count);
+    return { answer, systems: aiCalls.slice(calls).map((call) => call.system) };
+  };
+  const known = await ask('do you have blenders', '8801733333301');
+  assert.equal(known.systems.length, 1);
+  assert.ok(!known.systems[0].includes('18 months'), 'the website is not sent when it is not needed');
+
+  const looked = await ask('unknown blender question', '8801733333302');
+  assert.match(looked.answer, /^web answer/);
+  assert.equal(looked.systems.length, 2);
+  assert.ok(looked.systems[1].includes('18 months') && !looked.systems[1].includes('Welcome to our shop'), 'only matching text is sent');
+  const again = await ask('unknown blender question', '8801733333303');
+  assert.deepEqual(again, { answer: looked.answer, systems: [] }, 'learned');
+
+  // A changed website makes that answer outdated, and a failure keeps the last text.
+  const read = async () => {
+    assert.equal((await api('POST', `/web-sources/${(await list())[0]._id}/read`, { token })).status, 400, 'it was just read');
+    await db().collection('web_sources').updateOne({ address }, { $set: { nextReadAt: new Date(0), status: 'waiting' } });
+    await until(async () => !['waiting', 'reading'].includes((await list())[0].status), 'the next reading');
+    return (await list())[0];
+  };
+  sites.set(address, [{ url: address, title: 'Guarantee', text: 'The guarantee is 24 months' }]);
+  assert.equal((await read()).pages.length, 1);
+  assert.ok((await ask('unknown blender question', '8801733333304')).systems[1].includes('24 months'));
+  sites.set(address, 'The website could not be opened. Check the address.');
+  const failed = await read();
+  assert.deepEqual([failed.status, failed.pages.length], ['failed', 1]);
+  assert.match(failed.error, /could not be opened/);
+
+  // The other business has no website: one call, then a person.
+  const calls = aiCalls.length, count = replies();
+  await whatsapp('222222', 'unknown blender question', { from: '8801733333305' });
+  await nextReply(count);
+  assert.equal(aiCalls.length, calls + 1);
+  assert.equal((await api('DELETE', `/web-sources/${failed._id}`, { token })).status, 200);
+  assert.equal(await db().collection('web_pages').countDocuments(), 0);
+});
+
+test('recent posts of the connected Page can answer too', async () => {
+  const { token } = alpha;
+  const page = ((await api('GET', '/channels', { token })).body as any[]).find((c) => c.externalId === '333333');
+  const add = (t: string) => api('POST', '/web-sources/page', { token: t, body: { channelId: page._id } });
+  assert.equal((await add(beta.token)).status, 404);
+  assert.equal((await add(token)).status, 201);
+  const [source] = await until(async () => {
+    const list = (await api('GET', '/web-sources', { token })).body as any[];
+    return list[0]?.status === 'ready' ? list : null;
+  }, 'the posts to be read');
+  assert.equal(source.pages.length, 2, 'details and one recent post');
+  const calls = aiCalls.length, count = replies();
+  await whatsapp('111111', 'unknown showroom question', { from: '8801733333306' });
+  assert.match((await nextReply(count)).text, /^web answer/);
+  const system = aiCalls[calls + 1].system;
+  assert.match(system, /\[Facebook post of \d{4}-\d\d-\d\d\] Our showroom moved to Mirpur/);
+  assert.ok(!system.includes('Ancient'));
+  await api('DELETE', `/web-sources/${source._id}`, { token });
 });
 
 test('after a technical AI failure the next message is tried again, but not while a person is replying', async () => {

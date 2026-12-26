@@ -12,6 +12,8 @@ const defaults: Record<string, string> = {
   META_GRAPH_URL: 'https://graph.facebook.com/v23.0',
   // The https address of the deployed site. Empty: "Connect with Facebook" is off.
   PUBLIC_URL: '',
+  // The website reader (apps/reader). Empty: websites cannot be read.
+  READER_URL: 'http://127.0.0.1:4200',
   TRIAL_DAYS: '14',
   ALLOW_PRIVATE_PROVIDER_URLS: 'false',
 };

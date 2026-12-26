@@ -9,7 +9,7 @@ Needs Node 22.18+ and MongoDB installed locally (no Docker).
 
     npm install
     npm run setup     # writes .env with fresh secrets
-    npm start         # MongoDB, API and website
+    npm start         # MongoDB, API, website reader and website
 
 Website http://localhost:5180 · Super Admin http://localhost:5180/admin
 
@@ -31,11 +31,20 @@ listens on this computer only. The deployed database has it on.
     apps/api/src/core       config, database, tenant guard, security
     apps/api/src/common     guards' decorators, validation, shared CRUD base
     apps/api/src/modules    one folder per feature: module, controller, service, schema, dto
+    apps/reader             turns a website into text, with a browser (Edge on Windows)
     apps/web/src/app        shell and module registry
     apps/web/src/shared     HTTP client and UI kit
     apps/web/src/modules    one folder per feature: pages, api, types, CSS module
 
 Add an AI provider: one file in `apps/api/src/modules/ai/providers/`, listed in its `index.ts`.
+
+## Where an answer comes from
+
+1. An FAQ with the same question. 2. A learned answer. 3. The AI with products, FAQs, documents, offers and updates.
+4. A second AI call with matching text from the business's website and Page posts. 5. A person.
+
+The reader opens addresses that businesses typed. It holds no secrets, and on the server systemd keeps it from
+the database and internal addresses.
 
 ## Tenant isolation
 
@@ -71,7 +80,8 @@ anything with them except nginx: its own user (`aiagent`), its own MongoDB with 
 | Code | `/opt/aiagent/app` |
 | Secrets (root only) | `/etc/aiagent` |
 | Database, daily backups (one month) | `/var/lib/aiagent` |
-| Services | `aiagent-api`, `aiagent-mongo`, `aiagent-backup.timer` |
+| Browser of the reader | `/opt/aiagent/browsers`, `/opt/aiagent/browser-libs` (`deploy/install-browser.sh`) |
+| Services | `aiagent-api`, `aiagent-reader`, `aiagent-mongo`, `aiagent-backup.timer` |
 
 Update: `sh /opt/aiagent/app/deploy/update.sh` · Logs: `journalctl -u aiagent-api -n 50`
 

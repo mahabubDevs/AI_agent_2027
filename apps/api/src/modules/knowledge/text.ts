@@ -43,5 +43,24 @@ export function select(query: string, entries: string[], budget: number): string
   return picked;
 }
 
+/** Only entries that share words with the query, best first. A word found in few entries counts more than one found everywhere. */
+export function relevant(query: string, entries: string[], budget: number): string[] {
+  const own = entries.map((entry) => [...new Set(words(entry))]);
+  // "refund" also finds "refunds", but short words must match exactly.
+  const scores = entries.map(() => 0);
+  for (const wanted of new Set(words(query))) {
+    const holds = own.map((list) => list.some((w) => w === wanted || (wanted.length > 3 && w.startsWith(wanted))));
+    const count = holds.filter(Boolean).length;
+    holds.forEach((yes, i) => { if (yes) scores[i] += Math.log(1 + entries.length / count); });
+  }
+  const picked: string[] = [];
+  for (const { entry } of entries.map((entry, i) => ({ entry, score: scores[i] })).filter((e) => e.score > 0).sort((a, b) => b.score - a.score)) {
+    if (entry.length > budget) break;
+    picked.push(entry);
+    budget -= entry.length;
+  }
+  return picked;
+}
+
 export const chunk = (text: string, size = 1200): string[] =>
   Array.from({ length: Math.ceil(text.length / size) }, (_, i) => text.slice(i * size, (i + 1) * size));

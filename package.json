@@ -9,7 +9,7 @@
     "setup": "node scripts/setup-env.ts",
     "db": "node scripts/mongo.ts",
     "build": "npm run build -w apps/api && npm run build -w apps/web",
-    "typecheck": "tsc -p scripts/tsconfig.json && npm run typecheck -w apps/api && npm run typecheck -w apps/web",
+    "typecheck": "tsc -p scripts/tsconfig.json && npm run typecheck -w apps/api && npm run typecheck -w apps/reader && npm run typecheck -w apps/web",
     "seed:admin": "npm run seed:admin -w apps/api",
     "seed:demo": "npm run seed:demo -w apps/api",
     "api": "npm run start -w apps/api",

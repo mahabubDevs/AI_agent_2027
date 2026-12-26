@@ -1,0 +1,39 @@
+# Opens websites that businesses typed, so it is shut in: no secrets, no database, no internal addresses.
+[Unit]
+Description=AI Reply Platform website reader
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+DynamicUser=true
+RuntimeDirectory=aiagent-reader
+WorkingDirectory=/opt/aiagent/app/apps/reader
+Environment=READER_LISTEN=/run/aiagent-reader/reader.sock
+Environment=PLAYWRIGHT_BROWSERS_PATH=/opt/aiagent/browsers
+Environment=LD_LIBRARY_PATH=/opt/aiagent/browser-libs/usr/lib/x86_64-linux-gnu
+Environment=HOME=/tmp
+ExecStart=/usr/bin/node src/main.ts
+Restart=always
+RestartSec=5
+MemoryMax=900M
+CPUQuota=80%
+Nice=10
+TasksMax=300
+NoNewPrivileges=true
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+InaccessiblePaths=-/etc/aiagent -/var/lib/aiagent
+IPAddressDeny=localhost link-local multicast 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 100.64.0.0/10 fc00::/7
+# Name lookups only.
+IPAddressAllow=127.0.0.53
+
+[Install]
+WantedBy=multi-user.target

@@ -1,4 +1,4 @@
-/** One inbound message: FAQ rule, cached answer or AI -> send, or hand to a person. */
+/** One inbound message: FAQ rule, learned answer, AI with the business knowledge, AI with the website -> send, or hand to a person. */
 import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
@@ -20,6 +20,7 @@ import { KnowledgeService } from '../knowledge/knowledge.service';
 import { LearnedService } from '../knowledge/learned.service';
 import { languageOf } from '../knowledge/language';
 import { words } from '../knowledge/text';
+import { WebSourcesService } from '../web-sources/web-sources.service';
 import { handoverText } from './handover-text';
 import { guessIntent } from './intent';
 import { ReplyEngine } from './reply-engine';
@@ -55,6 +56,7 @@ export class PipelineService {
     private readonly billing: BillingService,
     private readonly knowledge: KnowledgeService,
     private readonly learned: LearnedService,
+    private readonly web: WebSourcesService,
     private readonly ai: AiService,
     private readonly alerts: AlertsService,
     private readonly engine: ReplyEngine,
@@ -118,22 +120,29 @@ export class PipelineService {
     const history: ChatMessage[] = rows.reverse().map((m) => ({ role: m.direction === 'in' ? 'user' : 'assistant', content: m.body }));
     while (history[0]?.role === 'assistant') history.shift();
 
-    const typing = this.channels.typing(ctx.channel, sendTarget(ctx.conversation, ctx.channel, ctx.contact), ctx.message.externalId);
+    const showTyping = () => this.channels.typing(ctx.channel, sendTarget(ctx.conversation, ctx.channel, ctx.contact), ctx.message.externalId);
+    let typing = showTyping();
+    const hasWeb = !!(await this.web.version());
     const result = await this.engine.answer({
       businessName: ctx.tenant.name,
       industry: ctx.tenant.industry,
       knowledge: await this.knowledge.context(ctx.message.body),
       history,
+      today: dayKey(new Date(), ctx.tenant.timezone),
+      searchWeb: hasWeb ? (query) => {
+        typing = typing.then(showTyping); // the second look takes longer
+        return this.web.search(query);
+      } : null,
       language: languageOf(ctx.message.body),
       complete: (system, messages) => this.ai.run(settings, system, messages),
     });
     await typing; // so that it cannot reach the customer after the reply
     if (result.kind === 'handover') {
       await this.messages.updateOne({ _id: ctx.message._id }, { $set: { intent: result.intent } });
-      return this.handOver(ctx, 'The AI could not answer from the business knowledge');
+      return this.handOver(ctx, `The AI could not answer from the business knowledge${hasWeb ? ', website or Page' : ''}`);
     }
     if (result.reusable ?? standalone) {
-      await this.learned.remember(ctx.message.body, { answer: result.text, intent: result.intent, standsAlone: !!result.reusable });
+      await this.learned.remember(ctx.message.body, { answer: result.text, intent: result.intent, standsAlone: !!result.reusable }, result.fromWeb);
     }
     await this.answer(ctx, 'ai', result.text, result.intent);
   }

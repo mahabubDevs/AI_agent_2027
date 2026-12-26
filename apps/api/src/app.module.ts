@@ -24,13 +24,14 @@ import { MessagingModule } from './modules/messaging/messaging.module';
 import { PlatformAppModule } from './modules/platform-app/platform-app.module';
 import { ProductsModule } from './modules/products/products.module';
 import { StaffModule } from './modules/staff/staff.module';
+import { WebSourcesModule } from './modules/web-sources/web-sources.module';
 
 @Module({
   imports: [
     DatabaseModule,
     ThrottlerModule.forRoot([{ ttl: 60_000, limit: 100 }]),
     AuthModule, StaffModule, BusinessesModule, BillingModule, AuditModule, AlertsModule,
-    AiModule, ChannelsModule, ProductsModule, FaqsModule, DocumentsModule, AnnouncementsModule,
+    AiModule, ChannelsModule, ProductsModule, FaqsModule, DocumentsModule, AnnouncementsModule, WebSourcesModule,
     ConversationsModule, MessagingModule, MetaAppModule, PlatformAppModule, FacebookLoginModule,
     AnalyticsModule, AdminModule, AccessModule, HealthModule,
   ],

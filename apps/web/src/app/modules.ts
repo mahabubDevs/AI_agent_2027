@@ -21,8 +21,9 @@ import { routes as overview } from '../modules/overview';
 import { routes as products } from '../modules/products';
 import { routes as settings } from '../modules/settings';
 import { routes as staff } from '../modules/staff';
+import { routes as webSources } from '../modules/web-sources';
 
 export const allRoutes = [
-  overview, inbox, history, analytics, products, announcements, faqs, learned, documents, channels, autoReply, aiSettings, billing, staff, access, settings,
+  overview, inbox, history, analytics, products, announcements, faqs, learned, documents, webSources, channels, autoReply, aiSettings, billing, staff, access, settings,
   adminDashboard, adminBusinesses, adminPlans, adminPricing, adminMetaApp, adminAccess,
 ].flat();

@@ -6,6 +6,7 @@ import { Model } from 'mongoose';
 import { AnnouncementsService } from '../announcements/announcements.service';
 import { BusinessesService } from '../businesses/businesses.service';
 import { FaqsService } from '../faqs/faqs.service';
+import { WebSourcesService } from '../web-sources/web-sources.service';
 import { CachedAnswer } from './answer-cache.schema';
 import { questionKey } from './text';
 
@@ -19,6 +20,7 @@ export class LearnedService {
     private readonly announcements: AnnouncementsService,
     private readonly businesses: BusinessesService,
     private readonly faqs: FaqsService,
+    private readonly web: WebSourcesService,
   ) {}
 
   /** Changes with every edit, and also on the day an offer starts or ends. */
@@ -27,17 +29,24 @@ export class LearnedService {
     return [knowledgeVersion, ...(await this.announcements.current()).map((a) => a._id)].join(':');
   }
 
+  /** An answer written with the help of the website is also outdated when the website changes. */
+  private async stamps() {
+    const own = await this.stamp();
+    return { own, web: `${own}|${await this.web.version()}` };
+  }
+
   /** `midway`: the customer has already said something, so only questions that stand alone qualify. */
   async find(question: string, midway: boolean) {
+    const { own, web } = await this.stamps();
     return this.answers.findOneAndUpdate(
-      { key: keyOf(question), stamp: await this.stamp(), blocked: { $ne: true }, ...(midway && { standsAlone: true }) },
+      { key: keyOf(question), stamp: { $in: [own, web] }, blocked: { $ne: true }, ...(midway && { standsAlone: true }) },
       { $inc: { reused: 1 } }, { returnDocument: 'after' }).lean();
   }
 
-  async remember(question: string, data: Pick<CachedAnswer, 'answer' | 'intent' | 'standsAlone'>) {
+  async remember(question: string, data: Pick<CachedAnswer, 'answer' | 'intent' | 'standsAlone'>, fromWeb: boolean) {
     const key = keyOf(question);
     if (await this.answers.exists({ key, blocked: true })) return;
-    await this.answers.updateOne({ key }, { $set: { ...data, question, source: 'ai', stamp: await this.stamp() } }, { upsert: true });
+    await this.answers.updateOne({ key }, { $set: { ...data, question, source: 'ai', stamp: (await this.stamps())[fromWeb ? 'web' : 'own'] } }, { upsert: true });
   }
 
   /** Offers a person's reply for approval. It may have been meant for one customer only, so it is not used by itself. */
@@ -54,10 +63,10 @@ export class LearnedService {
   }
 
   async list() {
-    const stamp = await this.stamp();
+    const valid = Object.values(await this.stamps());
     const rows = await this.answers.find({ question: { $exists: true }, blocked: { $ne: true } }).sort({ reused: -1, updatedAt: -1 }).limit(200).lean();
     return rows.map((r) => ({ _id: r._id, question: r.question, answer: r.answer, reused: r.reused, updatedAt: r.updatedAt,
-      status: r.source === 'human' ? 'suggested' : r.stamp === stamp ? 'used' : 'outdated',
+      status: r.source === 'human' ? 'suggested' : valid.includes(r.stamp!) ? 'used' : 'outdated',
     }));
   }
 

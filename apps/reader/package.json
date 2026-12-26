@@ -1,0 +1,14 @@
+{
+  "name": "@app/reader",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node src/main.ts",
+    "install-browser": "playwright-core install chromium-headless-shell",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "playwright-core": "^1.66.1"
+  }
+}

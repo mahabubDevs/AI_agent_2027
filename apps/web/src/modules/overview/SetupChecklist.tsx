@@ -10,13 +10,15 @@ export function SetupChecklist() {
   const metaApp = useQuery<{ hasSecret: boolean }>('/meta-app');
   const products = useQuery<unknown[]>('/products');
   const faqs = useQuery<unknown[]>('/faqs');
-  if (!ai.data || !channels.data || !metaApp.data || !products.data || !faqs.data) return null;
+  const web = useQuery<unknown[]>('/web-sources');
+  if (!web.data || !ai.data || !channels.data || !metaApp.data || !products.data || !faqs.data) return null;
   const steps: [string, boolean, string][] = [
     ['Add your AI provider key', !!ai.data.maskedKey, '/ai-settings'],
     ['Add your Meta app secret', metaApp.data.hasSecret, '/channels'],
     ['Connect a Page or WhatsApp number', channels.data.length > 0, '/channels'],
     ['Add your products', products.data.length > 0, '/products'],
     ['Write answers to common questions', faqs.data.length > 0, '/faqs'],
+    ['Add your website or Page for all other questions', web.data.length > 0, '/website'],
   ];
   const done = steps.filter(([, ok]) => ok).length;
   return (
