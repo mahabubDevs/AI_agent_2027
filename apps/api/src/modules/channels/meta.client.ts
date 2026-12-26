@@ -13,9 +13,9 @@ export type SendTarget =
 
 @Injectable()
 export class MetaClient {
-  private call(path: string, token: string, body?: unknown) {
+  private call(path: string, token: string, body?: unknown, timeoutMs = 10_000) {
     return postJson(`${env.metaGraphUrl}/${path}`, {
-      headers: { authorization: `Bearer ${token}`, 'accept-language': 'en-US' }, body, timeoutMs: 10_000,
+      headers: { authorization: `Bearer ${token}`, 'accept-language': 'en-US' }, body, timeoutMs,
       allowPrivate: true, // the URL comes from server config, never from a tenant
     });
   }
@@ -50,6 +50,15 @@ export class MetaClient {
     } catch {
       return false;
     }
+  }
+
+  /** Meta clears this by itself after about 20 seconds, or when the reply arrives. Comments have no such sign. */
+  async typing(target: SendTarget, token: string, messageId: string | undefined): Promise<void> {
+    if (target.via === 'comment' || (target.via === 'whatsapp' && !messageId)) return;
+    const body = target.via === 'whatsapp'
+      ? { messaging_product: 'whatsapp', status: 'read', message_id: messageId, typing_indicator: { type: 'text' } }
+      : { recipient: { id: target.to }, sender_action: 'typing_on' };
+    await this.call(`${target.accountId}/messages`, token, body, 3000);
   }
 
   async send(target: SendTarget, token: string, text: string): Promise<void> {

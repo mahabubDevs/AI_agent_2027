@@ -1,0 +1,8 @@
+.row { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.row + .row { margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--line); }
+.row > div { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: 0.25rem; min-width: 0; }
+.row p { margin: 0; }
+.row small { color: var(--text-2); font-size: 0.83rem; }
+.row b { font-size: 0.95rem; }
+.row h2.main { margin: 0; font-size: 1.15rem; }
+.row select { font: inherit; font-size: 0.88rem; color: inherit; background: var(--surface-2); border: 1px solid var(--line); border-radius: 0.6rem; padding: 0.4rem 0.6rem; max-width: 100%; }

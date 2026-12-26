@@ -11,6 +11,8 @@ export class Tenant {
   @Prop({ required: true }) name: string;
   @Prop({ default: '' }) industry: string;
   @Prop({ default: 'active' }) status: 'active' | 'suspended';
+  /** The main switch for automatic replies on every channel. */
+  @Prop({ default: true }) autoReply: boolean;
   @Prop({ default: PLATFORM_TZ }) timezone: string;
   @Prop({ default: DEFAULT_HANDOVER }) handoverMessage: string;
   @Prop({ default: 0 }) retentionDays: number;

@@ -25,6 +25,8 @@ import { ReplyEngine } from './reply-engine';
 
 export const MAX_ATTEMPTS = 3;
 const WINDOW_CLOSED = 'The reply window has closed';
+/** Conversations waiting for this reason go back to the AI with the first message after it is switched on. */
+const SWITCHED_OFF = 'Auto reply is off';
 const HUMAN_WORDS = ['human', 'agent', 'মানুষ', 'manush'];
 const asksForHuman = (text: string) => words(text).length <= 6 && words(text).some((w) => HUMAN_WORDS.includes(w));
 
@@ -36,6 +38,9 @@ interface Context {
   contact: Doc<Contact>;
   tenant: Doc<Tenant>;
 }
+
+const switchedOn = (via: Message['via'], channel: Channel, tenant: Tenant) =>
+  tenant.autoReply !== false && (via === 'comment' ? channel.commentMode !== 'off' : channel.automation);
 
 @Injectable()
 export class PipelineService {
@@ -52,15 +57,14 @@ export class PipelineService {
     private readonly engine: ReplyEngine,
   ) {}
 
-  /** Null when nothing should be sent: suspended, unsubscribed or automation off. */
+  /** Null when nothing should be sent: suspended, unsubscribed or disconnected. */
   private async context(messageId: unknown): Promise<Context | null> {
     const message = await this.messages.findById(messageId as string).lean();
     if (!message) return null;
     const conversation = (await this.conversations.findById(message.conversationId).lean())!;
     const channel = await this.channels.findById(conversation.channelId);
     const tenant = await this.businesses.current();
-    const enabled = message.via === 'comment' ? channel?.commentMode !== 'off' : channel?.automation;
-    if (!channel?.active || !enabled || tenant.status !== 'active' || !isSubscribed(tenant)) return null;
+    if (!channel?.active || tenant.status !== 'active' || !isSubscribed(tenant)) return null;
     const contact = (await this.contacts.findById(conversation.contactId).lean())!;
     return { message, conversation, channel, contact, tenant };
   }
@@ -68,6 +72,11 @@ export class PipelineService {
   async process(messageId: unknown, attempt: number): Promise<void> {
     const ctx = await this.context(messageId);
     if (!ctx) return;
+    if (!switchedOn(ctx.message.via, ctx.channel, ctx.tenant)) return this.leaveForPerson(ctx);
+    if (ctx.conversation.mode === 'human' && ctx.conversation.handoverReason === SWITCHED_OFF) {
+      await this.conversations.updateOne({ _id: ctx.conversation._id }, { $set: { mode: 'ai', handoverReason: null } });
+      ctx.conversation.mode = 'ai';
+    }
     // A retry sends the stored answer and does not call the AI again.
     if (await this.messages.exists({ replyTo: ctx.message._id })) return this.deliver(ctx);
     if (ctx.conversation.mode === 'human') return;
@@ -111,6 +120,7 @@ export class PipelineService {
     const history: ChatMessage[] = rows.reverse().map((m) => ({ role: m.direction === 'in' ? 'user' : 'assistant', content: m.body }));
     while (history[0]?.role === 'assistant') history.shift();
 
+    const typing = this.channels.typing(ctx.channel, sendTarget(ctx.conversation, ctx.channel, ctx.contact), ctx.message.externalId);
     const result = await this.engine.answer({
       businessName: ctx.tenant.name,
       industry: ctx.tenant.industry,
@@ -119,6 +129,7 @@ export class PipelineService {
       language: languageOf(ctx.message.body),
       complete: (system, messages) => this.ai.run(settings, system, messages),
     });
+    await typing; // so that it cannot reach the customer after the reply
     if (result.kind === 'handover') {
       await this.messages.updateOne({ _id: ctx.message._id }, { $set: { intent: result.intent } });
       return this.handOver(ctx, 'The AI could not answer from the business knowledge');
@@ -154,6 +165,12 @@ export class PipelineService {
     if (alert) await this.alerts.raise(alert, reason);
   }
 
+  /** Switched off: nothing is sent, and the message waits in the inbox. */
+  private async leaveForPerson(ctx: Context) {
+    await this.messages.updateMany({ replyTo: ctx.message._id, status: 'pending' }, { $set: { status: 'failed', error: SWITCHED_OFF } });
+    if (ctx.conversation.mode !== 'human') await this.markHuman(ctx, SWITCHED_OFF);
+  }
+
   /** The customer is told a person will follow up, and the business sees why. */
   private async handOver(ctx: Context, reason: string, alert?: string) {
     await this.markHuman(ctx, reason, alert);
@@ -172,6 +189,9 @@ export class PipelineService {
     // A person may have taken over while the answer was being prepared.
     const conversation = (await this.conversations.findById(ctx.conversation._id).lean())!;
     if (conversation.mode === 'human' && reply.source !== 'system') return void (await finish('failed', 'Taken over by a person'));
+    // It may also have been switched off meanwhile.
+    const [channel, tenant] = [await this.channels.findById(ctx.channel._id), await this.businesses.current()];
+    if (!channel?.active || !switchedOn(ctx.message.via, channel, tenant)) return this.leaveForPerson({ ...ctx, conversation });
     if (!windowOpen(ctx.message.via, conversation.lastInboundAt)) {
       await finish('failed', WINDOW_CLOSED);
       return this.markHuman(ctx, WINDOW_CLOSED);

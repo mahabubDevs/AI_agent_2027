@@ -19,6 +19,8 @@ export class Channel {
   /** Automatic replies to direct messages. */
   @Prop({ default: true }) automation: boolean;
   @Prop({ type: String, default: 'off' }) commentMode: CommentMode;
+  /** What comment replies go back to when they are switched on again. */
+  @Prop({ type: String }) lastCommentMode?: CommentMode;
   @Prop({ default: true }) active: boolean;
 }
 export const ChannelSchema = SchemaFactory.createForClass(Channel);

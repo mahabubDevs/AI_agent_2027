@@ -1,6 +1,6 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ADMIN, aiCalls, api, business, comment, connect, deliver, hookOf, metaState, mongoose, origin, pause, sent, start, stop, subscribed, until, whatsapp } from './harness.ts';
+import { ADMIN, aiCalls, api, business, comment, connect, deliver, hookOf, metaState, mongoose, origin, pause, sent, start, stop, subscribed, typing, until, whatsapp } from './harness.ts';
 
 type Business = Awaited<ReturnType<typeof business>>;
 let alpha: Business, beta: Business, admin: string;
@@ -269,6 +269,36 @@ test('a business connects its Page by signing in at Facebook, with the platform 
   const own = ((await api('GET', '/channels', { token: alpha.token })).body as any[]).find((c) => c.externalId === '333333');
   assert.equal((await api('POST', `/channels/${own._id}/webhook`, { token: alpha.token, body: { address: origin() } })).status, 400, 'the shared webhook cannot be taken over');
   assert.ok(!JSON.stringify((await api('GET', '/business/export', { token: alpha.token })).body).includes('sealedPages'));
+});
+
+test('automatic replies can be switched off everywhere or per channel, and typing is shown', async () => {
+  const { token } = beta;
+  const from = '8801711111111';
+  const mine = async () => (await inbox(beta)).find((c) => c.contact === from);
+  const master = (on: boolean) => api('PUT', '/business/auto-reply', { token, body: { on } });
+  const [channel] = (await api('GET', '/channels', { token })).body;
+  const each = (body: unknown) => api('PATCH', `/channels/${channel._id}`, { token, body });
+  assert.deepEqual((await api('GET', '/business/auto-reply', { token })).body, { on: true });
+
+  for (const [off, on] of [[() => master(false), () => master(true)], [() => each({ automation: false }), () => each({ automation: true })]]) {
+    assert.equal((await off()).status, 200);
+    let count = replies();
+    await whatsapp('222222', 'is anyone there today', { from });
+    await until(async () => (await mine())?.mode === 'human', 'the message to wait for a person');
+    assert.equal((await mine()).handoverReason, 'Auto reply is off');
+    assert.equal((await on()).status, 200);
+    await pause();
+    assert.equal(replies(), count, 'an old message is not answered later');
+    count = replies();
+    await whatsapp('222222', 'which colours do you have', { from, id: `wamid.typing-${count}` });
+    assert.equal((await nextReply(count)).to, from);
+    assert.ok(typing.includes(`wamid.typing-${count}`));
+    assert.equal((await mine()).mode, 'ai');
+  }
+
+  await each({ commentMode: 'private' });
+  await each({ commentMode: 'off' });
+  assert.equal((await api('GET', '/channels', { token })).body[0].lastCommentMode, 'private');
 });
 
 test('an invalid key hands over and alerts, without echoing the key', async () => {

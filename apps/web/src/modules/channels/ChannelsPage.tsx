@@ -34,18 +34,7 @@ export function ChannelsPage() {
         {!data ? <Status error={error} /> : (
           <DataTable rows={data} columns={[
             ['Name', (c) => c.name], ['Type', (c) => c.type], ['ID', (c) => c.externalId],
-            ['Reply to messages', (c) => (
-              <input type="checkbox" aria-label={`Reply to messages on ${c.name}`} checked={c.automation}
-                onChange={(e) => attempt(channelsApi.update(c._id, { automation: e.target.checked }), reload)} />
-            )],
-            ['Comments', (c) => c.type === 'facebook' && (
-              <select aria-label={`Comment replies on ${c.name}`} value={c.commentMode}
-                onChange={(e) => attempt(channelsApi.update(c._id, { commentMode: e.target.value as Channel['commentMode'] }), reload)}>
-                <option value="off">Off</option>
-                <option value="public">Reply publicly</option>
-                <option value="private">Reply privately</option>
-              </select>
-            )],
+            ['Auto reply', () => <a href="/auto-reply">Turn on or off</a>],
             ['', (c) => (
               <Actions>
                 {c.type === 'facebook' && <Button onClick={() => show(c, channelsApi.check(c._id))}>Check connection</Button>}

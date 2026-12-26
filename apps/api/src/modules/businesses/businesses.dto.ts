@@ -7,4 +7,5 @@ export const profileDto = z.object({
   handoverMessage: text(500),
   retentionDays: z.number().int().min(0).max(3650).default(0),
 });
+export const autoReplyDto = z.object({ on: z.boolean() });
 export const deleteDto = z.object({ password: z.string().max(200) });

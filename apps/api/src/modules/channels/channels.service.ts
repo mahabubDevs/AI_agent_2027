@@ -83,8 +83,10 @@ export class ChannelsService {
   }
 
   async update(id: string, data: { automation?: boolean; commentMode?: CommentMode }) {
-    const result = await this.channels.updateOne({ _id: id, active: true }, { $set: data });
-    if (!result.matchedCount) throw new NotFoundException();
+    const channel = await this.channels.findOne({ _id: id, active: true }).lean();
+    if (!channel) throw new NotFoundException();
+    const switchedOff = data.commentMode === 'off' && channel.commentMode !== 'off';
+    await this.channels.updateOne({ _id: id }, { $set: { ...data, ...(switchedOff && { lastCommentMode: channel.commentMode }) } });
   }
 
   /** History is kept; the token is destroyed. */
@@ -95,5 +97,10 @@ export class ChannelsService {
 
   send(channel: Pick<Channel, 'sealedToken'>, target: SendTarget, text: string) {
     return this.meta.send(target, open(channel.sealedToken!, currentTenant()), text);
+  }
+
+  /** Shows "typing…" to the customer. Never fails: a reply must not depend on it. */
+  async typing(channel: Pick<Channel, 'sealedToken'>, target: SendTarget, messageId: string | undefined) {
+    await this.meta.typing(target, open(channel.sealedToken!, currentTenant()), messageId).catch(() => {});
   }
 }

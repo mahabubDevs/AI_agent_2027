@@ -12,6 +12,7 @@ require('../dist/core/config/env.js');
 export const testDbUrl = Object.assign(new URL(process.env.MONGODB_URL!), { pathname: '/aiagent_test' }).toString();
 export const aiCalls: { path: string; key: string; system: string }[] = [];
 export const sent: { path: string; to: string; text: string }[] = [];
+export const typing: string[] = [];
 export const env: Record<string, string> = {};
 export const subscribed: string[] = [];
 /** What the fake Meta says when a connection is checked. */
@@ -86,6 +87,10 @@ function startFake() {
           return reply(200, { success: true });
         }
         if (!body) return reply(404, { error: { message: `The fake Meta has no answer for ${url}` } });
+        if (body.sender_action === 'typing_on' || body.typing_indicator) {
+          typing.push(body.recipient?.id ?? body.message_id);
+          return reply(200, {});
+        }
         sent.push({
           path: url, to: body.to ?? body.recipient?.id ?? body.recipient?.comment_id ?? '',
           text: body.text?.body ?? body.message?.text ?? body.message,
