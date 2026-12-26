@@ -5,11 +5,13 @@ import { Actions, attempt, Badge, Button, Card, DataTable, Status } from '../../
 import { businessesApi } from './api';
 import { BusinessDetail } from './BusinessDetail';
 import type { Business } from './types';
+import { ValidUntilCard } from './ValidUntilCard';
 
 export function BusinessesPage() {
   const { data, error, reload } = useQuery<Business[]>('/admin/businesses', 30_000);
   const plans = useQuery<{ _id: string; name: string }[]>('/admin/plans');
   const [open, setOpen] = useState<Business | null>(null);
+  const [dating, setDating] = useState<Business | null>(null);
   if (!data) return <Status error={error} />;
 
   const askAccess = (business: Business) => {
@@ -19,6 +21,7 @@ export function BusinessesPage() {
 
   return (
     <>
+      {dating && <ValidUntilCard key={dating._id} business={dating} onDone={reload} onClose={() => setDating(null)} />}
       <Card>
         <DataTable rows={data} columns={[
           ['Business', (b) => <>{b.name}<br /><small>{b.industry || '—'} · {date(b.createdAt)}</small></>],
@@ -30,6 +33,12 @@ export function BusinessesPage() {
               onChange={(e) => attempt(businessesApi.update(b._id, { billingStatus: e.target.value }), reload)}>
               <option value="trial">trial</option><option value="paid">paid</option><option value="inactive">inactive</option>
             </select>
+          )],
+          ['Valid until', (b) => (
+            <Actions>
+              {b.billingStatus === 'paid' && !b.validUntil ? 'No end' : date(b.validUntil)}
+              <Button onClick={() => { setDating(b); scrollTo(0, 0); }}>Change date</Button>
+            </Actions>
           )],
           ['Plan', (b) => (
             <select aria-label={`Plan of ${b.name}`} value={b.planId ?? ''}

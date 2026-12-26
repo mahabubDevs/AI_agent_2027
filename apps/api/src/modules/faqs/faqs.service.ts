@@ -38,6 +38,15 @@ export class FaqsService extends TenantCrud<Faq> {
     await this.model.create({ ...faq, keywords: [] });
   }
 
+  /** New information from a person. It replaces the answer to the same question. */
+  async teach(faq: Pick<Faq, 'question' | 'answer'>) {
+    const key = questionKey(faq.question);
+    const known = (await this.model.find({}, { question: 1 }).lean()).find((f) => questionKey(f.question) === key);
+    if (known) await this.model.updateOne({ _id: known._id }, { $set: { answer: faq.answer } });
+    else await this.learn(faq);
+    await this.changed();
+  }
+
   protected changed() {
     return this.businesses.knowledgeChanged();
   }

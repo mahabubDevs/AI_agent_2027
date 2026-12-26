@@ -8,6 +8,8 @@
 .bubble { align-self: flex-start; max-width: 80%; white-space: pre-wrap; overflow-wrap: anywhere; border: 1px solid var(--line); border-radius: 14px; padding: 0.5rem 0.75rem; }
 .mine { align-self: flex-end; background: var(--accent-soft); }
 .bubble small { display: block; opacity: 0.6; font-size: 0.72rem; }
-.composer { display: flex; gap: 0.5rem; }
+.composer { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 .composer textarea { flex: 1; font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 0.5rem; }
 @media (max-width: 48rem) { .split { grid-template-columns: 1fr; } }
+.teach { flex-basis: 100%; grid-column: 1 / -1; display: flex; gap: 0.5rem; align-items: center; font-size: 0.85rem; color: var(--text-2); }
+.teach input { width: 1rem; height: 1rem; accent-color: var(--accent-strong); }

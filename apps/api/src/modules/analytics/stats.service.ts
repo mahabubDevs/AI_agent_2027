@@ -40,7 +40,7 @@ export class StatsService implements OnApplicationBootstrap, OnApplicationShutdo
 
   async maintain() {
     try {
-      await this.billing.expireTrials();
+      await this.billing.expireSubscriptions();
       await this.applyRetention();
       await this.refresh();
     } catch (error: any) {

@@ -6,7 +6,7 @@ import { ObjectIdPipe, text, Zod } from '../../common/validation/zod.pipe';
 import { AuditService } from '../audit/audit.service';
 import { ConversationsService } from './conversations.service';
 
-const replyDto = z.object({ text: text(2000) });
+const replyDto = z.object({ text: text(2000), teach: z.boolean().default(false) });
 
 @Controller('conversations')
 @Roles('business_admin', 'agent')
@@ -39,8 +39,8 @@ export class ConversationsController {
   }
 
   @Post(':id/reply') @HttpCode(204)
-  reply(@Param('id', ObjectIdPipe) id: string, @Body(new Zod(replyDto)) body: z.infer<typeof replyDto>) {
-    return this.conversations.reply(id, body.text);
+  reply(@CurrentUser() user: AuthUser, @Param('id', ObjectIdPipe) id: string, @Body(new Zod(replyDto)) body: z.infer<typeof replyDto>) {
+    return this.conversations.reply(id, body.text, body.teach && user.role === 'business_admin');
   }
 
   private async setMode(user: AuthUser, id: string, mode: 'ai' | 'human') {

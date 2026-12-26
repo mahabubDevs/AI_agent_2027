@@ -37,19 +37,36 @@ export class LearnedService {
   async remember(question: string, data: Pick<CachedAnswer, 'answer' | 'intent' | 'standsAlone'>) {
     const key = keyOf(question);
     if (await this.answers.exists({ key, blocked: true })) return;
-    await this.answers.updateOne({ key }, { $set: { ...data, question, stamp: await this.stamp() } }, { upsert: true });
+    await this.answers.updateOne({ key }, { $set: { ...data, question, source: 'ai', stamp: await this.stamp() } }, { upsert: true });
+  }
+
+  /** Offers a person's reply for approval. It may have been meant for one customer only, so it is not used by itself. */
+  async suggest(question: string, answer: string) {
+    if (!questionKey(question)) return;
+    await this.answers.updateOne({ key: keyOf(question) },
+      { $setOnInsert: { question: question.slice(0, 500), answer, intent: 'other', source: 'human' } }, { upsert: true });
+  }
+
+  /** Taught on purpose: a fixed answer from now on, and the AI uses it for similar questions. */
+  async teach(question: string, answer: string) {
+    await this.faqs.teach({ question: question.slice(0, 500), answer });
+    await this.answers.deleteOne({ key: keyOf(question) });
   }
 
   async list() {
     const stamp = await this.stamp();
     const rows = await this.answers.find({ question: { $exists: true }, blocked: { $ne: true } }).sort({ reused: -1, updatedAt: -1 }).limit(200).lean();
-    return rows.map((r) => ({ _id: r._id, question: r.question, answer: r.answer, reused: r.reused, updatedAt: r.updatedAt, outdated: r.stamp !== stamp }));
+    return rows.map((r) => ({ _id: r._id, question: r.question, answer: r.answer, reused: r.reused, updatedAt: r.updatedAt,
+      status: r.source === 'human' ? 'suggested' : r.stamp === stamp ? 'used' : 'outdated',
+    }));
   }
 
   /** From now on this is a fixed answer. The other learned answers stay valid. */
   async approve(id: string, faq: { question: string; answer: string }) {
-    if (!(await this.answers.exists({ _id: id }))) throw new NotFoundException();
-    await this.faqs.learn(faq);
+    const answer = await this.answers.findById(id).lean();
+    if (!answer) throw new NotFoundException();
+    if (answer.source === 'human') await this.faqs.teach(faq);
+    else await this.faqs.learn(faq);
     await this.answers.deleteOne({ _id: id });
   }
 

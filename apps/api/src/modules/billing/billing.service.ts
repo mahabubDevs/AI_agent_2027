@@ -1,7 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
-import { dayKey, DAY } from '../../common/time';
+import { dayKey, DAY, endOfDay } from '../../common/time';
 import { env } from '../../core/config/env';
 import { CROSS_TENANT } from '../../core/database/tenant-guard.plugin';
 import { currentTenant, runInTenant } from '../../core/database/tenant-context';
@@ -9,8 +9,12 @@ import { BillingStatus, Tenant } from '../businesses/tenant.schema';
 import { PaymentRequest, SubscriptionEvent, SubscriptionEventType, UsageCounter } from './billing.schemas';
 import { Plan } from './plan.schema';
 
-export const isSubscribed = (tenant: Pick<Tenant, 'billingStatus' | 'trialEndsAt'>) =>
-  tenant.billingStatus === 'paid' || (tenant.billingStatus === 'trial' && (tenant.trialEndsAt?.getTime() ?? 0) > Date.now());
+export const isSubscribed = (tenant: Pick<Tenant, 'billingStatus' | 'trialEndsAt' | 'paidUntil'>) =>
+  (tenant.billingStatus === 'paid' && (!tenant.paidUntil || tenant.paidUntil.getTime() > Date.now())) || (tenant.billingStatus === 'trial' && (tenant.trialEndsAt?.getTime() ?? 0) > Date.now());
+
+/** Null: no end, or not subscribed. */
+export const validUntil = (tenant: Pick<Tenant, 'billingStatus' | 'trialEndsAt' | 'paidUntil'>) =>
+  ({ trial: tenant.trialEndsAt, paid: tenant.paidUntil ?? null, inactive: null })[tenant.billingStatus];
 
 @Injectable()
 export class BillingService {
@@ -63,7 +67,7 @@ export class BillingService {
     const used = await this.counters.findOne({ period: `replies:${month}` }).lean();
     return {
       status: tenant!.billingStatus,
-      trialEndsAt: tenant!.trialEndsAt,
+      validUntil: validUntil(tenant!),
       active: isSubscribed(tenant!),
       plan: await this.planOf(tenant!),
       repliesThisMonth: used?.count ?? 0,
@@ -81,8 +85,10 @@ export class BillingService {
   async setStatus(tenantId: string, status: BillingStatus, planId?: string | null) {
     const tenant = await this.tenants.findById(tenantId).lean();
     if (!tenant) throw new NotFoundException();
+    // An end that has passed belongs to an earlier period.
+    const ended = status === 'paid' && !!tenant.paidUntil && tenant.paidUntil.getTime() <= Date.now();
     await this.tenants.updateOne({ _id: tenantId }, {
-      $set: { billingStatus: status, ...(planId !== undefined && { planId }) },
+      $set: { billingStatus: status, ...(ended && { paidUntil: null }), ...(planId !== undefined && { planId }) },
     });
     if (status === tenant.billingStatus) return;
     if (status === 'paid') {
@@ -93,12 +99,25 @@ export class BillingService {
     }
   }
 
+  /** Super Admin sets the last day by hand, without a payment. A stopped business gets its trial back. */
+  async setValidUntil(tenantId: string, day: string) {
+    const tenant = await this.tenants.findById(tenantId).lean();
+    if (!tenant) throw new NotFoundException();
+    const until = endOfDay(day, tenant.timezone);
+    if (until.getTime() <= Date.now()) throw new BadRequestException('Choose today or a later day');
+    if (tenant.billingStatus === 'inactive') await this.setStatus(tenantId, 'trial');
+    await this.tenants.updateOne({ _id: tenantId }, { $set: tenant.billingStatus === 'paid' ? { paidUntil: until } : { trialEndsAt: until } });
+  }
+
   async cancel() {
     await this.setStatus(currentTenant(), 'inactive');
   }
 
-  async expireTrials() {
-    const due = await this.tenants.find({ billingStatus: 'trial', trialEndsAt: { $lte: new Date() } }, { _id: 1 }).lean();
+  async expireSubscriptions() {
+    const passed = { $lte: new Date() };
+    const due = await this.tenants.find({ $or: [
+      { billingStatus: 'trial', trialEndsAt: passed }, { billingStatus: 'paid', paidUntil: passed },
+    ] }, { _id: 1 }).lean();
     for (const tenant of due) await this.setStatus(String(tenant._id), 'inactive');
   }
 

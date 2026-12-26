@@ -20,6 +20,8 @@ export class Tenant {
   @Prop({ default: 1 }) knowledgeVersion: number;
   @Prop({ default: 'trial' }) billingStatus: BillingStatus;
   @Prop({ type: Date, default: null }) trialEndsAt: Date | null;
+  /** Null: paid without an end. */
+  @Prop({ type: Date, default: null }) paidUntil: Date | null;
   @Prop({ type: SchemaTypes.ObjectId, default: null }) planId: Types.ObjectId | null;
   createdAt: Date;
 }

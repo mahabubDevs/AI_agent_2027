@@ -13,7 +13,7 @@ export function BillingPage() {
     <>
       <Tiles items={[
         ['Status', data.status], ['Plan', data.plan?.name ?? 'None'], ['Replies this month', data.repliesThisMonth],
-        ['Trial ends', data.status === 'trial' ? date(data.trialEndsAt) : '—'],
+        ['Valid until', data.status === 'paid' && !data.validUntil ? 'No end' : date(data.validUntil)],
       ]} />
       {!data.active && <Card><Muted>Automatic replies are stopped until the subscription is active.</Muted></Card>}
       <Card title="Plans">

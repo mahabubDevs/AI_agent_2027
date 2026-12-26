@@ -3,6 +3,6 @@ export interface Plan {
   allowedProviders: string[]; allowedModels: string[]; active: boolean;
 }
 export interface BillingOverview {
-  status: 'trial' | 'paid' | 'inactive'; trialEndsAt: string | null; active: boolean; plan: Plan | null; repliesThisMonth: number;
+  status: 'trial' | 'paid' | 'inactive'; validUntil: string | null; active: boolean; plan: Plan | null; repliesThisMonth: number;
   plans: Plan[]; requests: { _id: string; planId: string; method: string; reference: string; status: string; createdAt: string }[];
 }

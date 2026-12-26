@@ -355,7 +355,7 @@ test('the system learns answers from the AI, for that business only', async () =
   await api('POST', '/products', { token, body: { name: 'changed', price: 1 } });
   assert.equal(await ask('coupon koto taka'), 'Coupon 15 taka.', 'an approved answer survives changes');
   const old = (await learned()).find((l) => l.answer === other)!;
-  assert.equal(old.outdated, true);
+  assert.equal(old.status, 'outdated');
   assert.equal((await api('POST', `/learned-answers/${old._id}/block`, { token })).status, 204);
   assert.notEqual(await ask('coupon kothay pabo'), other);
   assert.notEqual(await ask('coupon kothay pabo'), other);
@@ -386,6 +386,55 @@ test('after a technical AI failure the next message is tried again, but not whil
   await pause();
   assert.equal(replies(), count);
   for (const alert of (await overview(beta)).alerts) await api('POST', `/alerts/${alert._id}/resolve`, { token });
+});
+
+test('a reply written by a person is suggested, or taught at once', async () => {
+  const { token } = beta;
+  const from = '8801722222204';
+  const mine = async () => (await inbox(beta)).find((c) => c.contact === from)!;
+  const reply = async (text: string, teach: boolean) =>
+    assert.ok((await api('POST', `/conversations/${(await mine())._id}/reply`, { token, body: { text, teach } })).status < 300);
+  await whatsapp('222222', 'unknown draw date', { from });
+  await until(async () => (await mine())?.mode === 'human', 'handover');
+  await reply('Maybe Friday', false);
+  await reply('second line', true);
+  const suggestions = async () => ((await api('GET', '/learned-answers', { token })).body as any[]).filter((l) => l.status === 'suggested').map((l) => [l.question, l.answer]);
+  assert.ok((await suggestions()).some(([q, a]) => q === 'unknown draw date' && a === 'Maybe Friday'));
+  const faqs = async () => (await api('GET', '/faqs', { token })).body as any[];
+  assert.ok(!(await faqs()).some((f) => /Maybe Friday|second line/.test(f.answer)), 'nothing is used without approval');
+
+  await whatsapp('222222', 'unknown draw date', { from });
+  await until(async () => (await db().collection('customer_interactions').countDocuments({ body: 'unknown draw date', jobState: 'done' })) === 2, 'the second question');
+  await reply('The draw is on Friday.', true);
+  const count = replies();
+  await whatsapp('222222', 'Unknown draw date?', { from: '8801722222205' });
+  assert.equal((await nextReply(count)).text, 'The draw is on Friday.');
+  assert.ok(!(await suggestions()).some(([q]) => q === 'unknown draw date'));
+});
+
+test('Super Admin can move the last day without a payment', async () => {
+  const gamma = await business('gamma', '676767');
+  const id = (await adminBusiness('gamma'))._id;
+  const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
+  const move = (validUntil: string, token = admin) => api('PATCH', `/admin/businesses/${id}`, { token, body: { validUntil } });
+  assert.equal((await move(day(60), gamma.token)).status, 403);
+  assert.equal((await move(day(-3))).status, 400);
+  assert.equal((await move(day(60))).status, 200);
+  // The end of that day in Dhaka is 17:59:59 UTC.
+  assert.equal((await adminBusiness('gamma')).validUntil, `${day(60)}T17:59:59.999Z`);
+  assert.equal((await api('GET', '/billing', { token: gamma.token })).body.validUntil, `${day(60)}T17:59:59.999Z`);
+
+  await api('PATCH', `/admin/businesses/${id}`, { token: admin, body: { billingStatus: 'inactive' } });
+  assert.equal((await api('GET', '/billing', { token: gamma.token })).body.active, false);
+  await move(day(30));
+  assert.equal((await api('GET', '/billing', { token: gamma.token })).body.active, true);
+
+  await api('PATCH', `/admin/businesses/${id}`, { token: admin, body: { billingStatus: 'paid' } });
+  await db().collection('tenants').updateOne({ name: 'gamma' }, { $set: { paidUntil: new Date(Date.now() - 1000) } });
+  assert.equal((await api('GET', '/billing', { token: gamma.token })).body.active, false, 'a paid period ends too');
+  await move(day(30));
+  assert.equal((await api('GET', '/billing', { token: gamma.token })).body.active, true);
+  assert.equal((await api('POST', '/business/delete', { token: gamma.token, body: { password: 'a-long-password' } })).status, 204);
 });
 
 test('an invalid key hands over and alerts, without echoing the key', async () => {

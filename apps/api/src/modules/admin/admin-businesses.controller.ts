@@ -11,6 +11,8 @@ const updateDto = z.object({
   status: z.enum(['active', 'suspended']).optional(),
   billingStatus: z.enum(['trial', 'paid', 'inactive']).optional(),
   planId: objectId.nullable().optional(),
+  /** The last day the subscription works. */
+  validUntil: z.iso.date().optional(),
 });
 
 @Controller('admin/businesses')
@@ -32,6 +34,7 @@ export class AdminBusinessesController {
     @Body(new Zod(updateDto)) body: z.infer<typeof updateDto>) {
     if (body.status) await this.businesses.setStatus(id, body.status);
     if (body.billingStatus) await this.billing.setStatus(id, body.billingStatus, body.planId);
+    if (body.validUntil) await this.billing.setValidUntil(id, body.validUntil);
     await this.audit.record(user, 'business.updated', body, id);
   }
 }

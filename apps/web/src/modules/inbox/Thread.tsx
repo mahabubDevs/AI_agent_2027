@@ -9,6 +9,7 @@ import type { Conversation } from './types';
 export function Thread({ id }: { id: string }) {
   const { data, error, reload } = useQuery<Conversation>(`/conversations/${id}`, 4000);
   const [draft, setDraft] = useState('');
+  const [teach, setTeach] = useState(false);
   if (!data) return <Status error={error} />;
   const human = data.mode === 'human';
   return (
@@ -21,10 +22,14 @@ export function Thread({ id }: { id: string }) {
       {data.canReply ? (
         <form className={styles.composer} onSubmit={(e) => {
           e.preventDefault();
-          attempt(inboxApi.reply(id, draft), () => { setDraft(''); reload(); });
+          attempt(inboxApi.reply(id, draft, teach), () => { setDraft(''); setTeach(false); reload(); });
         }}>
           <textarea required rows={2} value={draft} onChange={(e) => setDraft(e.target.value)} aria-label="Reply" />
           <Button type="submit" variant="primary">Send</Button>
+          <label className={styles.teach}>
+            <input type="checkbox" checked={teach} onChange={(e) => setTeach(e.target.checked)} />
+            Teach the AI: give everyone this answer to the customer's last question
+          </label>
         </form>
       ) : <Muted>This conversation can no longer be replied to (reply window or channel).</Muted>}
     </Card>

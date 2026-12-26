@@ -6,7 +6,11 @@ import { CROSS_TENANT } from '../../core/database/tenant-guard.plugin';
 import { Message } from '../conversations/conversation.schemas';
 import { MAX_ATTEMPTS, PipelineService } from './pipeline.service';
 
+/** Replies prepared at the same time. Almost all of that time is spent waiting for the AI provider. */
+const MAX_ACTIVE = 20;
+const POLL_MS = 300;
 const STALE_MS = 5 * 60_000;
+const STALE_CHECK_MS = 30_000;
 /** Longer than a minute, so a per-minute AI limit has passed. */
 const RETRY_LATER_MS = 65_000;
 
@@ -14,7 +18,9 @@ const RETRY_LATER_MS = 65_000;
 export class WorkerService implements OnApplicationBootstrap, OnApplicationShutdown {
   private readonly logger = new Logger(WorkerService.name);
   private running = false;
-  private loops: Promise<void>[] = [];
+  private polling: Promise<void> = Promise.resolve();
+  private readonly active = new Set<Promise<void>>();
+  private staleCheckedAt = 0;
 
   constructor(
     @InjectModel(Message.name) private readonly messages: Model<Message>,
@@ -23,25 +29,39 @@ export class WorkerService implements OnApplicationBootstrap, OnApplicationShutd
 
   onApplicationBootstrap() {
     this.running = true;
-    this.loops = Array.from({ length: 5 }, () => this.loop());
+    this.polling = this.poll();
   }
 
   async onApplicationShutdown() {
     this.running = false;
-    await Promise.all(this.loops);
+    await this.polling;
+    await Promise.all(this.active);
   }
 
-  private async loop() {
+  private async poll() {
+    const report = (error: Error) => (this.logger.error(error.message), null);
     while (this.running) {
-      const worked = await this.runNext().catch((error) => (this.logger.error(error.message), false));
-      if (!worked) await new Promise((resolve) => setTimeout(resolve, 300));
+      if (this.active.size >= MAX_ACTIVE) {
+        await Promise.race(this.active);
+        continue;
+      }
+      const job = await this.claim().catch(report);
+      if (!job) {
+        await new Promise((resolve) => setTimeout(resolve, POLL_MS));
+        continue;
+      }
+      const work: Promise<void> = this.run(job).catch(report).then(() => void this.active.delete(work));
+      this.active.add(work);
     }
   }
 
   /** Businesses with fewer running jobs go first, so one busy business cannot starve the rest. */
   private async claim() {
-    await this.messages.updateMany(
-      { jobState: 'running', lockedAt: { $lt: new Date(Date.now() - STALE_MS) } }, { $set: { jobState: 'queued' } }).setOptions(CROSS_TENANT);
+    if (Date.now() - this.staleCheckedAt > STALE_CHECK_MS) {
+      this.staleCheckedAt = Date.now();
+      await this.messages.updateMany(
+        { jobState: 'running', lockedAt: { $lt: new Date(Date.now() - STALE_MS) } }, { $set: { jobState: 'queued' } }).setOptions(CROSS_TENANT);
+    }
     const busy = await this.messages.find({ jobState: 'running' }, { tenantId: 1, conversationId: 1 }, CROSS_TENANT).lean();
     const ready: Record<string, unknown> = { jobState: 'queued', runAt: { $lte: new Date() }, conversationId: { $nin: busy.map((b) => b.conversationId) } };
     for (const filter of [{ ...ready, tenantId: { $nin: busy.map((b) => b.tenantId) } }, ready]) {
@@ -51,15 +71,13 @@ export class WorkerService implements OnApplicationBootstrap, OnApplicationShutd
           { sort: { runAt: 1 }, returnDocument: 'after', ...CROSS_TENANT }).lean();
         if (job) return job;
       } catch (error: any) {
-        if (error.code !== 11000) throw error; // another loop took this conversation
+        if (error.code !== 11000) throw error; // another process took this conversation
       }
     }
     return null;
   }
 
-  private async runNext(): Promise<boolean> {
-    const job = await this.claim();
-    if (!job) return false;
+  private async run(job: { _id: unknown; tenantId: unknown; attempts: number }) {
     await runInTenant(job.tenantId, async () => {
       const update = (set: Partial<Message>) => this.messages.updateOne({ _id: job._id }, { $set: set });
       try {
@@ -76,6 +94,5 @@ export class WorkerService implements OnApplicationBootstrap, OnApplicationShutd
         }
       }
     });
-    return true;
   }
 }

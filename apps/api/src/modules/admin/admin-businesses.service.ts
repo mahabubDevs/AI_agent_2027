@@ -2,6 +2,7 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { CROSS_TENANT } from '../../core/database/tenant-guard.plugin';
+import { validUntil } from '../billing/billing.service';
 import { AiSettings } from '../ai/ai.schemas';
 import { Tenant } from '../businesses/tenant.schema';
 import { Channel } from '../channels/channel.schema';
@@ -22,7 +23,7 @@ export class AdminBusinessesService {
     const channels = await this.channels.find({ active: true }, { tenantId: 1 }, CROSS_TENANT).lean();
     return tenants.map((t) => ({
       _id: t._id, name: t.name, industry: t.industry, status: t.status, createdAt: t.createdAt,
-      billingStatus: t.billingStatus, planId: t.planId,
+      billingStatus: t.billingStatus, planId: t.planId, validUntil: validUntil(t),
       provider: settings.get(String(t._id))?.provider ?? null,
       model: settings.get(String(t._id))?.model ?? null,
       channels: channels.filter((c) => String(c.tenantId) === String(t._id)).length,

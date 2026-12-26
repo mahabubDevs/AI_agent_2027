@@ -16,6 +16,7 @@ export const gemini: Provider = {
     text: j.candidates?.[0]?.content?.parts?.filter((p: any) => !p.thought).map((p: any) => p.text ?? '').join(''),
     complete: j.candidates?.[0]?.finishReason === 'STOP',
     inputTokens: j.usageMetadata?.promptTokenCount,
-    outputTokens: j.usageMetadata?.candidatesTokenCount,
+    // Thinking is billed as output too.
+    outputTokens: (j.usageMetadata?.candidatesTokenCount ?? 0) + (j.usageMetadata?.thoughtsTokenCount ?? 0),
   }),
 };

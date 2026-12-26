@@ -2,7 +2,7 @@ import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { Types } from 'mongoose';
 import { TENANT } from '../../core/database/schema';
 
-/** An answer the AI wrote, kept so that the same question needs no AI next time. */
+/** An answer kept so that the same question needs no AI next time. One written by a person is only a suggestion until it is approved. */
 @Schema({ collection: 'answer_cache', timestamps: true })
 export class CachedAnswer {
   @Prop(TENANT) tenantId: Types.ObjectId;
@@ -11,7 +11,8 @@ export class CachedAnswer {
   @Prop({ required: true }) answer: string;
   @Prop({ required: true }) intent: string;
   /** The state of the business information it was written from. Another state means it is not reused. */
-  @Prop() stamp: string;
+  @Prop() stamp?: string;
+  @Prop({ type: String, default: 'ai' }) source: 'ai' | 'human';
   /** The AI said the question stands alone, so it may be reused in the middle of a conversation. */
   @Prop({ default: false }) standsAlone: boolean;
   @Prop({ default: 0 }) reused: number;
